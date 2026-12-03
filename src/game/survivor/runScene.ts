@@ -7,7 +7,8 @@ import { selectionRing } from '../art/structures';
 import { factionBuilding, still } from '../art/buildings';
 import { plating, skin as skinned } from '../art/surface';
 import { announce } from '../announce';
-import { icon } from '../icons';
+import { pickPicture } from '../art/pickIcons';
+import { MAX_PIPS, card } from './cards';
 import { CLIPS, frameAt } from '../art/clips';
 import type { Clip } from '../art/clips';
 import { puppet, wear } from '../puppet';
@@ -27,7 +28,7 @@ import { ARMIES, enemyFaction } from './stages';
 import type { Stage } from './stages';
 import type { BigMap } from '../maps';
 import { BUILDS, EVENTS, PASSIVES, RUN_SECONDS, Sim, TIERS, UNIT_STATS, WEAPONS, experienceNeeded } from './sim';
-import type { BuildId, Choice, Difficulty } from './sim';
+import type { BuildId, Choice, Difficulty, PassiveId, WeaponId } from './sim';
 
 const OFFSET: Vec3 = [30, 34, 30];
 
@@ -139,16 +140,20 @@ export class RunScene extends Scene {
     const levelUp = (choices: Choice[]) => {
       dialog(`Level ${sim.level}`, ['Pick one.'], []);
       const row = Object.assign(document.createElement('div'), { className: 'choices' });
+      const tag = (name: string, className: string, text = '') => Object.assign(document.createElement(name), { className, textContent: text });
       row.append(...choices.map((c) => {
-        const id = c.type === 'heal' ? 'heal' : c.id;
-        const owned = c.type === 'weapon' ? sim.weapons.get(c.id)?.level : c.type === 'passive' ? sim.passives.get(c.id) : undefined;
-        const name = c.type === 'heal' ? 'Repair' : c.type === 'weapon' ? WEAPONS[c.id].name : c.id[0]!.toUpperCase() + c.id.slice(1);
-        const detail = c.type === 'heal' ? 'Full health' : c.type === 'passive' ? PASSIVES[c.id] : 'Weapon';
+        const owned = c.type === 'weapon' ? sim.weapons.get(c.id)?.level ?? 0 : c.type === 'passive' ? sim.passives.get(c.id) ?? 0 : 0;
+        const info = card(c, owned, (id) => sim.weapons.has(id as WeaponId) || sim.passives.has(id as PassiveId));
         const b = Object.assign(document.createElement('button'), { type: 'button', className: `choice ${c.type}` });
-        b.append(icon(id),
-          Object.assign(document.createElement('strong'), { textContent: name }),
-          Object.assign(document.createElement('span'), { textContent: detail }),
-          Object.assign(document.createElement('small'), { textContent: c.type === 'heal' ? '' : owned ? `LV ${owned + 1}` : 'NEW' }));
+        const frame = tag('i', 'frame');
+        frame.append(pickPicture(c.type === 'heal' ? 'heal' : c.id));
+        const stats = tag('span', 'stats');
+        stats.append(...info.stats.map((line) => tag('span', '', line)));
+        // One pip a level, the one on offer blinking.
+        const pips = tag('span', 'pips');
+        if (c.type === 'weapon') for (let i = 1; i <= MAX_PIPS; i++) pips.append(tag('i', i <= owned ? 'on' : i === info.level ? 'next' : ''));
+        b.append(tag('span', 'kind', info.kind), frame, tag('strong', '', info.name), pips, tag('span', 'about', info.about), stats, tag('span', 'pair', info.pair),
+          tag('small', '', c.type === 'heal' ? '' : owned ? `LV ${info.level}` : 'NEW'));
         b.addEventListener('click', () => { sim.choose(c); overlay.hidden = true; });
         return b;
       }));

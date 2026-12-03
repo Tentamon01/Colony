@@ -1,4 +1,5 @@
 /** A small picture of a model for a button: its triangles painted back to front from the game's viewing angle. */
+import { makeRandom } from '@engine/index';
 import type { MeshData } from '@engine/index';
 
 export function cameo(mesh: MeshData, size = 96): HTMLCanvasElement {
@@ -32,5 +33,53 @@ export function cameo(mesh: MeshData, size = 96): HTMLCanvasElement {
     f.pts.forEach((q, i) => (i ? g.lineTo(X(q.u), Y(q.v)) : g.moveTo(X(q.u), Y(q.v))));
     g.closePath(); g.fill(); g.stroke();
   }
+  return canvas;
+}
+
+/**
+ * A picture for the HUD in the game's own look: drawn small and shown at twice the size, so the pixels are as chunky
+ * as the field's, then worn pixel by pixel (plate seams, grain, chips, rust, scratches) and given a dark edge.
+ */
+export function wornCameo(mesh: MeshData, name: string, size: number): HTMLCanvasElement {
+  const canvas = cameo(mesh, size);
+  const g = canvas.getContext('2d')!;
+  const image = g.getImageData(0, 0, size, size), d = image.data;
+  const random = makeRandom([...name].reduce((n, c) => n * 31 + c.charCodeAt(0), 7));
+  const solid = Array.from({ length: size * size }, (_, i) => d[i * 4 + 3]! > 110);
+  const tint = (i: number, r: number, gr: number, b: number, k: number) => {
+    d[i * 4] = d[i * 4]! + (r - d[i * 4]!) * k; d[i * 4 + 1] = d[i * 4 + 1]! + (gr - d[i * 4 + 1]!) * k; d[i * 4 + 2] = d[i * 4 + 2]! + (b - d[i * 4 + 2]!) * k;
+  };
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const i = y * size + x;
+    if (!solid[i]) continue;
+    // Glowing parts stay clean.
+    const lamp = d[i * 4 + 1]! > 215 || (d[i * 4]! > 235 && d[i * 4 + 1]! > 130);
+    if (!lamp) {
+      const grain = 0.94 + random() * 0.12;
+      for (let k = 0; k < 3; k++) d[i * 4 + k] = d[i * 4 + k]! * grain;
+      // Riveted plate seams, grime toward the bottom, chips and rust.
+      if ((x + y * 2) % 17 === 0 || (y * 2 - x + size * 2) % 23 === 0) tint(i, 20, 16, 12, 0.28);
+      tint(i, 72, 52, 36, Math.max(0, y / size - 0.45) * 0.35);
+      const r = random();
+      if (r < 0.012) tint(i, 128, 62, 28, 0.75);
+      else if (r < 0.02) tint(i, 22, 18, 15, 0.7);
+      else if (r < 0.028) tint(i, 214, 206, 188, 0.55);
+    }
+  }
+  // Scratches: short bright cuts with a shadow under them.
+  for (let n = 0; n < 7; n++) {
+    let x = Math.floor(random() * size), y = Math.floor(random() * size);
+    for (let step = 0; step < 6; step++, x++, y += step % 2) {
+      if (!solid[y * size + x] || !solid[(y + 1) * size + x] || x >= size) continue;
+      tint(y * size + x, 222, 212, 190, 0.5); tint((y + 1) * size + x, 18, 14, 10, 0.45);
+    }
+  }
+  // Hard pixel edges, with a dark line round the shape.
+  for (let i = 0; i < size * size; i++) {
+    if (solid[i]) { d[i * 4 + 3] = 255; continue; }
+    const x = i % size, edge = (x > 0 && solid[i - 1]) || (x < size - 1 && solid[i + 1]) || solid[i - size] || solid[i + size];
+    d[i * 4] = 14; d[i * 4 + 1] = 11; d[i * 4 + 2] = 9; d[i * 4 + 3] = edge ? 255 : 0;
+  }
+  g.putImageData(image, 0, 0);
   return canvas;
 }

@@ -3,7 +3,8 @@ import type { Puppet } from './puppet';
 import type { Raider } from './raid';
 import { MeshRenderer, Transform, quatYaw } from '@engine/index';
 import type { Entity, MeshData, Scene, System, Vec3 } from '@engine/index';
-import { cameo } from './cameo';
+import { wornCameo } from './cameo';
+import { weather } from './art/weather';
 import { announce } from './announce';
 import type { Line } from './announce';
 import { Base, KINDS, harvesterCount, loadValue } from './base';
@@ -78,7 +79,7 @@ export class BaseSystem implements System {
       const price = document.createElement('small');
       price.textContent = String(KINDS[kind].cost);
       const label = Object.assign(document.createElement('span'), { textContent: buildingName(this.faction, kind) });
-      b.append(cameo(this.art.picture(kind)), label, price);
+      b.append(wornCameo(weather(this.art.picture(kind), 5, 0.4), kind, 50), label, price);
       b.hidden = !canBuild(this.save, kind);
       b.disabled = true;
       this.buildButtons.set(kind, b);
