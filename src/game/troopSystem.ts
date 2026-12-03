@@ -3,6 +3,9 @@ import type { Entity, MeshData, Scene, System, Vec3 } from '@engine/index';
 import type { BaseSystem } from './baseSystem';
 import type { Fog } from './fog';
 import type { Ground, Point } from './ground';
+import { icon } from './icons';
+import { announce } from './announce';
+import type { IconName } from './icons';
 import { Troops } from './troops';
 import type { Order, Troop, TroopKind } from './troops';
 
@@ -29,6 +32,7 @@ export class TroopSystem implements System {
     this.scene = scene;
     this.bar.replaceChildren(...(['stay', 'scout', 'patrol', 'auto'] as Order[]).map((order) => {
       const b = Object.assign(document.createElement('button'), { type: 'button', textContent: order[0]!.toUpperCase() + order.slice(1) });
+      b.prepend(icon(order as IconName));
       b.addEventListener('click', () => {
         this.patrolling = order === 'patrol';
         this.troops.order(this.selected, order);
@@ -84,7 +88,7 @@ export class TroopSystem implements System {
   private draw(): void {
     const world = this.scene.world;
     const alive = new Map<number, Troop>(this.troops.list.map((t) => [t.id, t]));
-    for (const [id, e] of this.shown) if (!alive.has(id)) { world.destroy(e.body); world.destroy(e.ring); this.shown.delete(id); this.selected.delete(id); }
+    for (const [id, e] of this.shown) if (!alive.has(id)) { void announce('unit-lost'); world.destroy(e.body); world.destroy(e.ring); this.shown.delete(id); this.selected.delete(id); }
     for (const t of alive.values()) {
       let e = this.shown.get(t.id);
       if (!e) { e = { body: this.art.place(this.art.models[t.kind], [t.x, 0, t.z]), ring: this.art.place(this.art.ring, [t.x, 0.1, t.z]) }; this.shown.set(t.id, e); }

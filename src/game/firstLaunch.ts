@@ -1,4 +1,4 @@
-import { FACTIONS, MAPS, isValidName } from './profile';
+import { FACTIONS, MAPS, TEAM_COLORS, isValidName } from './profile';
 import type { Profile } from './profile';
 
 const css = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
@@ -36,11 +36,32 @@ export function firstLaunch(): Promise<Profile> {
       field.focus();
     });
 
+  const askColor = (start: number) =>
+    new Promise<number>((resolve) => {
+      const swatches = document.createElement('div');
+      swatches.className = 'swatches';
+      swatches.append(...TEAM_COLORS.map((color) => {
+        const b = document.createElement('button');
+        b.type = 'button'; b.style.background = css(color); b.setAttribute('aria-label', `Colour ${css(color)}`);
+        b.addEventListener('click', () => resolve(color));
+        return b;
+      }));
+      const mix = document.createElement('input');
+      mix.type = 'color'; mix.value = css(start); mix.setAttribute('aria-label', 'Your own colour');
+      const use = document.createElement('button');
+      use.type = 'button'; use.textContent = 'Use my own colour';
+      use.addEventListener('click', () => resolve(parseInt(mix.value.slice(1), 16)));
+      const own = document.createElement('form');
+      own.append(mix, use);
+      step('Choose your team colour', swatches, own);
+    });
+
   return (async () => {
     const name = await askName();
     const faction = await choose('Choose a faction', FACTIONS, (f) => f.accent);
+    const accent = await askColor(faction.accent);
     const map = await choose('Choose a map', MAPS, (m) => m.high);
     menu.hidden = true;
-    return { name, faction, map };
+    return { name, faction: { ...faction, accent }, map };
   })();
 }

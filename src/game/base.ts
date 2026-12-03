@@ -13,7 +13,7 @@ export const START_CREDITS = 0;
 export const SALE_SHARE = 0.5;
 /** `hp`, `range` and `dps` of defences come from the design; hit points of the other buildings are placeholders. */
 interface Spec { name: string; cost: number; power: number; radius: number; hp: number; range?: number; dps?: number; perk?: Perk; ranks?: number }
-export type Perk = 'damage' | 'health' | 'armour' | 'repair' | 'credits' | 'experience' | 'pickup' | 'cooldown' | 'blast' | 'speed';
+export type Perk = 'damage' | 'health' | 'armour' | 'repair' | 'credits' | 'experience' | 'pickup' | 'cooldown' | 'blast' | 'speed' | 'luck' | 'projectile' | 'revival' | 'curse';
 
 /** A permanent run bonus: one building of each, its price rising with the rank. */
 const upgradeHall = (name: string, cost: number, ranks: number, perk: Perk): Spec => ({ name, cost, power: 0, radius: 1.2, hp: 600, perk, ranks });
@@ -37,10 +37,14 @@ export const KINDS = {
   cooldownHall: upgradeHall('Cooldown -2.5%', 900, 2, 'cooldown'),
   blastHall: upgradeHall('Blast +5%', 300, 2, 'blast'),
   speedHall: upgradeHall('Speed +5%', 600, 2, 'speed'),
+  luckHall: upgradeHall('Luck +10%', 600, 3, 'luck'),
+  projectileHall: upgradeHall('Extra projectile', 5000, 1, 'projectile'),
+  revivalHall: upgradeHall('Revival', 10000, 1, 'revival'),
+  curseHall: upgradeHall('Tougher enemies, more reward', 1666, 5, 'curse'),
 };
 export type Kind = keyof typeof KINDS;
 
-export interface Building { id: number; kind: Kind; x: number; z: number; rank: number; spent: number; area: Circle; health: number }
+export interface Building { id: number; kind: Kind; x: number; z: number; rank: number; spent: number; area: Circle; health: number; skin?: number }
 
 /** The rank of each run bonus a saved base gives. */
 export function perks(buildings: readonly { kind: Kind; rank: number }[]): Partial<Record<Perk, number>> {
@@ -60,7 +64,7 @@ export class Base {
   constructor(readonly ground: Ground, readonly hq: { x: number; z: number }) {}
 
   /** Puts a saved building back, without paying for it again. */
-  restore(saved: { kind: Kind; x: number; z: number; rank: number; spent: number; health?: number }): Building {
+  restore(saved: { kind: Kind; x: number; z: number; rank: number; spent: number; health?: number; skin?: number }): Building {
     const area = { x: saved.x, z: saved.z, r: KINDS[saved.kind].radius };
     const building = { health: KINDS[saved.kind].hp, ...saved, id: this.nextId++, area };
     this.ground.obstacles.push(area);

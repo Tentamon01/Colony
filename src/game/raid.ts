@@ -82,3 +82,12 @@ export class Raids {
     return { message, lost };
   }
 }
+
+/** A raid that struck while the player was away, fought out at once. */
+export function fightRaid(base: Base, half: number, random: () => number = Math.random): { lost: Building[]; plundered: number } {
+  const raids = new Raids(random);
+  raids.start(base, half);
+  const before = base.credits, lost: Building[] = [];
+  for (let i = 0; i < 60 * 180 && raids.active; i++) lost.push(...raids.step(1 / 60, base, half).lost);
+  return { lost, plundered: before - base.credits };
+}

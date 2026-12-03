@@ -128,6 +128,7 @@ export class Sim {
   readonly structures: Structure[] = [];
   readonly oreFields: (Point & { found: boolean })[] = [];
   refineriesBuilt = 0;
+  private revived = false;
   /** The latest thing to announce, and how long it stays. */
   notice = { text: '', left: 0 };
   /** Marked ground that blows up when the time is out. */
@@ -193,6 +194,11 @@ export class Sim {
     for (const f of this.flashes) f.life -= dt;
     this.flashes = this.flashes.filter((f) => f.life > 0);
     for (let i = this.enemies.length - 1; i >= 0; i--) if (this.enemies[i]!.health <= 0) this.kill(i);
+    if (this.health <= 0 && this.bonus('revival') && !this.revived) {
+      this.revived = true; this.health = this.maxHealth / 2;
+      this.say('Revived');
+      for (const e of this.enemies) if (e.rank === 'normal' && Math.hypot(e.x - this.player.x, e.z - this.player.z) < 6) e.health = 0;
+    }
     if (this.health <= 0) this.over = 'lost';
     else if (this.experience >= experienceNeeded(this.level)) this.levelUp();
   }
@@ -224,8 +230,8 @@ export class Sim {
     const enemy: Enemy = {
       x: this.player.x + Math.cos(angle) * distance, z: this.player.z + Math.sin(angle) * distance,
       tier, rank,
-      health: (boss ? boss.health : t.health * (1 + this.time / 400)) * d.health * (this.options.stageHealth ?? 1),
-      speed: boss ? 2.4 : t.speed, damage: (boss ? 30 : t.damage) * d.damage, radius: t.radius * (boss ? boss.size : 1), droneWait: 0,
+      health: (boss ? boss.health : t.health * (1 + this.time / 400)) * d.health * (this.options.stageHealth ?? 1) * (1 + 0.1 * this.bonus('curse')),
+      speed: boss ? 2.4 : t.speed, damage: (boss ? 30 : t.damage) * d.damage * (1 + 0.1 * this.bonus('curse')), radius: t.radius * (boss ? boss.size : 1), droneWait: 0,
     };
     const edge = this.options.half - enemy.radius;
     // Off the map: come from the other side instead.
@@ -247,7 +253,7 @@ export class Sim {
     if (!this.secretSpawned && this.level >= 25 && this.time < 480) { this.secretSpawned = true; this.add(7, 'secretBoss', this.random() * 6.3, 14); this.say('Something old has woken'); }
     this.spawnWait -= dt;
     if (this.spawnWait > 0) return;
-    const perSecond = (1.2 + this.time / 75) * DIFFICULTIES[this.options.difficulty].spawn;
+    const perSecond = (1.2 + this.time / 75) * DIFFICULTIES[this.options.difficulty].spawn * (1 + 0.1 * this.bonus('curse'));
     this.spawnWait += 1 / perSecond;
     if (this.enemies.length >= ENEMY_CAP) return;
     // Newer tiers more often.
@@ -313,7 +319,7 @@ export class Sim {
       const target = this.nearest(p, id === 'gun' ? 6.5 : 10);
       if (!target && id !== 'aura' && id !== 'bombs') continue;
       w.wait = (def.cooldown[0] + (def.cooldown[1] - def.cooldown[0]) * k) * 0.94 ** this.passive('cooldown') * (evolved ? 0.7 : 1) * (1 - 0.025 * this.bonus('cooldown'));
-      const spread = (n: number, each: (offset: number, i: number) => void) => { for (let i = 0; i < n; i++) each((i - (n - 1) / 2) * 0.16, i); };
+      const spread = (count: number, each: (offset: number, i: number) => void) => { const n = count + this.bonus('projectile'); for (let i = 0; i < n; i++) each((i - (n - 1) / 2) * 0.16, i); };
       if (id === 'gun') spread(1 + (w.level >= 3 ? 1 : 0) + (w.level >= 6 ? 1 : 0), (o) => this.shoot(target!, o, damage, 0, 18, false));
       else if (id === 'cannon') spread(1 + (w.level >= 3 ? 1 : 0) + (w.level >= 6 ? 1 : 0), (o) => this.shoot(target!, o, damage, 0.55 * blast, 13, false));
       else if (id === 'missiles') spread(1 + w.level, (o) => this.shoot(target!, o * 4, damage, 0.9 * blast, 9, true));
@@ -393,7 +399,7 @@ export class Sim {
     this.enemies.splice(i, 1);
     this.kills++;
     this.drop('ore', e.x, e.z, 1 + Math.floor(e.tier / 2));
-    if (this.random() < 0.02) this.drop('credits', e.x + 0.4, e.z, 5);
+    if (this.random() < 0.02 * (1 + 0.1 * this.bonus('luck'))) this.drop('credits', e.x + 0.4, e.z, 5);
     if (e.rank === 'midBoss') { this.midBosses++; this.drop('supply', e.x, e.z, 100); }
     if (e.rank === 'secretBoss') { this.credits += 1000; this.say('The old one falls'); }
     if (e.rank === 'finalBoss') { this.credits += 500; this.over = 'won'; }
@@ -461,7 +467,7 @@ export class Sim {
     }
     this.crateWait -= dt;
     if (this.crateWait <= 0) {
-      this.crateWait = 45;
+      this.crateWait = 45 / (1 + 0.1 * this.bonus('luck'));
       const at = this.near(8);
       const roll = this.random();
       this.drop(roll < 0.4 ? 'heal' : roll < 0.6 ? 'magnet' : roll < 0.75 ? 'bomb' : 'supply', at.x, at.z, 20);
@@ -565,5 +571,5 @@ export class Sim {
   }
 
   /** What the run is worth when it ends: what was picked up, and a bonus for lasting. */
-  get payout(): number { return Math.round((this.credits + Math.floor(this.time / 6)) * (1 + 0.1 * this.bonus('credits'))); }
+  get payout(): number { return Math.round((this.credits + Math.floor(this.time / 6)) * (1 + 0.1 * this.bonus('credits') + 0.1 * this.bonus('curse'))); }
 }

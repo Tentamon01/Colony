@@ -1,6 +1,8 @@
 import { MeshRenderer, Transform, quatYaw } from '@engine/index';
 import type { Entity, MeshData, Scene, System, Vec3 } from '@engine/index';
+import { cameo } from './cameo';
 import { announce } from './announce';
+import type { Line } from './announce';
 import { Base, KINDS, harvesterCount, loadValue } from './base';
 import type { Fog } from './fog';
 import { Raids } from './raid';
@@ -8,15 +10,23 @@ import type { Building, Kind } from './base';
 import { buildingName, canBuild } from './progression';
 import type { FactionId, Save } from './progression';
 import { writeSave } from './storage';
+import { HQ_SKINS } from './art/factionHq';
 import type { Ground, Point } from './ground';
 
+/** Which recording goes with which news. */
+const LINES: [string, Line][] = [['Raiders sighted', 'raid-sighted'], ['Raid!', 'raid-started'], ['A building', 'building-lost'], ['Headquarters plundered', 'plundered'], ['The raid is over', 'raid-over']];
 const SPEED = 2.5;
 const MINING_SECONDS = 4;
 const HARVESTER_RADIUS = 0.5;
 
 export interface BaseArt {
   place: (mesh: MeshData, position: Vec3) => Entity;
-  buildings: Record<Kind, MeshData>;
+  /** Puts a building up in a skin: its walls and its lights. */
+  building: (kind: Kind, skin: number, position: Vec3) => Entity[];
+  /** Turns a turret towards what it fires at. */
+  aim: (x: number, z: number, tx: number, tz: number) => void;
+  /** The model for a build button. */
+  picture: (kind: Kind) => MeshData;
   raider: MeshData;
   harvester: MeshData;
   /** Shown under the pointer while placing, and under the selected building. */
@@ -33,9 +43,11 @@ export class BaseSystem implements System {
   private placing: Kind | null = null;
   private selected: Building | null = null;
   private rightDrag = 0;
+  /** Starts true, so that loading a base short of power says nothing. */
+  private wasLow = true;
   private message = '';
   private shown = '';
-  private readonly entities = new Map<number, Entity>();
+  private readonly entities = new Map<number, Entity[]>();
   private trucks: Truck[] = [];
   private readonly el = (id: string) => document.querySelector<HTMLElement>(id)!;
   private readonly info = document.createElement('span');
@@ -44,6 +56,7 @@ export class BaseSystem implements System {
   private readonly sellButton = document.createElement('button');
   private readonly repairButton = document.createElement('button');
   private readonly raids = new Raids();
+  private readonly skinButton = document.createElement('button');
   private raiderEntities: Entity[] = [];
   private news = { text: '', left: 0 };
 
@@ -51,20 +64,22 @@ export class BaseSystem implements System {
 
   init(scene: Scene): void {
     this.scene = scene;
+    this.raids.wait = this.save.raidWait ?? this.raids.wait;
     const button = (b: HTMLButtonElement, onClick: () => void) => { b.type = 'button'; b.addEventListener('click', onClick); return b; };
     for (const kind of Object.keys(KINDS) as Kind[]) {
       const b = button(document.createElement('button'), () => { this.placing = kind; this.selected = null; this.message = 'Click to place. Right-click or Esc cancels.'; b.blur(); });
       b.className = 'card';
       const price = document.createElement('small');
       price.textContent = String(KINDS[kind].cost);
-      b.append(buildingName(this.faction, kind), price);
+      const label = Object.assign(document.createElement('span'), { textContent: buildingName(this.faction, kind) });
+      b.append(cameo(this.art.picture(kind)), label, price);
       b.hidden = !canBuild(this.save, kind);
       b.disabled = true;
       this.buildButtons.set(kind, b);
       this.el(KINDS[kind].dps ? '#tab-defences' : KINDS[kind].perk ? '#tab-upgrades' : '#tab-structures').append(b);
     }
-    this.el('#selection').append(this.info, button(this.upgradeButton, () => this.upgrade()), button(this.sellButton, () => this.sell()), button(this.repairButton, () => { if (this.selected && this.base!.repair(this.selected)) this.store(); }));
-    this.upgradeButton.hidden = this.sellButton.hidden = this.repairButton.hidden = true;
+    this.el('#selection').append(this.info, button(this.upgradeButton, () => this.upgrade()), button(this.sellButton, () => this.sell()), button(this.skinButton, () => this.nextSkin()), button(this.repairButton, () => { if (this.selected && this.base!.repair(this.selected)) this.store(); }));
+    this.upgradeButton.hidden = this.sellButton.hidden = this.repairButton.hidden = this.skinButton.hidden = true;
     window.addEventListener('pagehide', this.store);
   }
 
@@ -74,8 +89,9 @@ export class BaseSystem implements System {
   private readonly store = (): void => {
     const base = this.base;
     if (!base) return;
-    this.save.base = { ...base.hq, buildings: base.buildings.map(({ kind, x, z, rank, spent, health }) => ({ kind, x, z, rank, spent, health })) };
+    this.save.base = { ...base.hq, buildings: base.buildings.map(({ kind, x, z, rank, spent, health, skin }) => ({ kind, x, z, rank, spent, health, skin })) };
     this.save.seen = this.fog.encode();
+    this.save.raidWait = this.raids.wait;
     writeSave(this.save);
   };
 
@@ -92,7 +108,7 @@ export class BaseSystem implements System {
     this.base = base;
     for (const saved of save.base?.buildings ?? []) {
       const building = base.restore(saved);
-      this.entities.set(building.id, this.art.place(this.art.buildings[building.kind], [building.x, 0, building.z]));
+      this.show(building);
     }
     for (const building of base.buildings) this.crew(building);
     this.store();
@@ -125,8 +141,9 @@ export class BaseSystem implements System {
   private raid(dt: number): void {
     this.news.left -= dt;
     const { message, lost } = this.raids.step(dt, this.base!, this.ground.half);
-    if (message) { this.news = { text: message, left: 6 }; this.el('#alert').textContent = message; announce(message); }
+    if (message) { this.news = { text: message, left: 6 }; this.el('#alert').textContent = message; const line = LINES.find(([start]) => message.startsWith(start)); if (line) void announce(line[1]); }
     else if (this.news.left <= 0 && this.news.text) { this.news.text = ''; this.el('#alert').textContent = ''; }
+    for (const bolt of this.raids.bolts) this.art.aim(bolt.x, bolt.z, bolt.tx, bolt.tz);
     for (const b of lost) this.remove(b);
     if (lost.length || message) this.store();
 
@@ -152,13 +169,31 @@ export class BaseSystem implements System {
   private put(kind: Kind, at: Point): void {
     const base = this.base!;
     const refusal = base.refusal(kind, at.x, at.z);
-    if (refusal) { this.message = refusal; return; }
+    if (refusal) { this.message = refusal; void announce(refusal.includes('credits') ? 'no-credits' : 'cannot-build'); return; }
     const building = base.build(kind, at.x, at.z)!;
-    this.entities.set(building.id, this.art.place(this.art.buildings[kind], [at.x, 0, at.z]));
+    this.show(building);
     this.placing = null; this.message = '';
-    announce(`${buildingName(this.faction, kind)} ready`);
+    void announce('construction-complete');
     this.crew(building);
     this.reroute();
+    this.store();
+  }
+
+  private show(b: Building): void { this.entities.set(b.id, this.art.building(b.kind, b.skin ?? 0, [b.x, 0, b.z])); }
+
+  private hide(b: Building): void {
+    for (const e of this.entities.get(b.id) ?? []) this.scene.world.destroy(e);
+    this.entities.delete(b.id);
+  }
+
+  /** Only the look changes: what the building does stays. */
+  private nextSkin(): void {
+    const b = this.selected;
+    if (!b) return;
+    b.skin = ((b.skin ?? 0) + 1) % HQ_SKINS.length;
+    this.hide(b);
+    this.show(b);
+    this.shown = '';
     this.store();
   }
 
@@ -177,8 +212,7 @@ export class BaseSystem implements System {
 
   /** Takes a building that is gone off the screen. */
   private remove(b: Building): void {
-    this.scene.world.destroy(this.entities.get(b.id)!);
-    this.entities.delete(b.id);
+    this.hide(b);
     for (const t of this.trucks) if (t.home === b) this.scene.world.destroy(t.entity);
     this.trucks = this.trucks.filter((t) => t.home !== b);
     if (this.selected === b) this.selected = null;
@@ -260,7 +294,7 @@ export class BaseSystem implements System {
 
   private showMoney(): void {
     const supply = this.base?.supply ?? 0, demand = this.base?.demand ?? 0;
-    this.el('#credits').textContent = `${this.save.credits} cr`;
+    this.el('#credits').textContent = this.save.credits.toLocaleString('en-US');
     this.el('#powerText').textContent = `Power ${demand} / ${supply}`;
     this.el('#power').classList.toggle('short', this.lowPower);
     this.el('#powerFill').style.width = `${supply ? Math.min(100, (demand / supply) * 100) : 0}%`;
@@ -269,6 +303,8 @@ export class BaseSystem implements System {
   private showPanel(): void {
     const base = this.base!, s = this.selected;
     this.showMoney();
+    if (this.lowPower && !this.wasLow) void announce('low-power');
+    this.wasLow = this.lowPower;
     const picked = s ? `${buildingName(this.faction, s.kind)}, rank ${s.rank}, ${Math.ceil(s.health)}/${KINDS[s.kind].hp} HP` : '';
     const text = this.message || picked;
     const key = `${text}|${s?.id}|${s?.rank}|${base.credits}|${base.buildings.length}`;
@@ -276,7 +312,8 @@ export class BaseSystem implements System {
     this.shown = key;
     this.info.textContent = text;
     for (const [kind, b] of this.buildButtons) b.disabled = base.credits < KINDS[kind].cost || (!!KINDS[kind].perk && base.buildings.some((x) => x.kind === kind));
-    this.upgradeButton.hidden = this.sellButton.hidden = !s;
+    this.upgradeButton.hidden = this.sellButton.hidden = this.skinButton.hidden = !s;
+    if (s) this.skinButton.textContent = `Skin: ${HQ_SKINS[s.skin ?? 0]!.name}`;
     this.repairButton.hidden = !s || !base.repairPrice(s);
     if (!s) return;
     this.repairButton.textContent = `Repair ${base.repairPrice(s)}`;

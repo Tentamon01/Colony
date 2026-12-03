@@ -31,6 +31,9 @@ export interface MaterialDesc {
   /** Not lit at all: flames, glows, the sky. */
   unlit?: boolean;
   flatShading?: boolean;
+  /** A picture repeated over the surface by the uvs of the geometry, multiplied with the colour. It also serves as the bump map. */
+  map?: HTMLCanvasElement;
+  bumpScale?: number;
 }
 
 /** How a light's shadows are made (set when the light is made, not changed after: changing them costs). */

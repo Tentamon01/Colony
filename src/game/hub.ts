@@ -2,6 +2,7 @@ import { GOALS, recruit, unitState, unitsOf } from './progression';
 import type { FactionId, Save } from './progression';
 import { STAGES, stageOpen } from './survivor/stages';
 import { writeSave } from './storage';
+import { announce } from './announce';
 
 /** The panel's tabs, and what is in the units and goals tabs. */
 export function hub(save: Save, faction: FactionId): void {
@@ -23,7 +24,7 @@ export function hub(save: Save, faction: FactionId): void {
       if (state !== 'forSale') continue;
       const buy = document.createElement('button');
       buy.type = 'button'; buy.textContent = 'Recruit'; buy.disabled = save.credits < unit.price;
-      buy.addEventListener('click', () => { if (recruit(save, faction, unit)) { writeSave(save); draw(); } });
+      buy.addEventListener('click', () => { if (recruit(save, faction, unit)) { void announce('recruited'); writeSave(save); draw(); } });
       row.append(buy);
     }
     intel.replaceChildren();

@@ -1,6 +1,7 @@
 import { MeshRenderer, Transform, quatYaw, wrapAngle } from '@engine/index';
 import type { Entity, Scene, System } from '@engine/index';
 import type { Ground, Point } from './ground';
+import { announce } from './announce';
 
 const SPEED = 5;
 const TURN = 5;
@@ -35,7 +36,7 @@ export class CommandSystem implements System {
   restore(x: number, z: number): void {
     const v = this.transform(this.parts.vehicle);
     v.position = [x, 0, z]; v.teleported = true;
-    this.deploy();
+    this.deploy(true);
   }
 
   dispose(): void { this.button.removeEventListener('click', this.onButton); }
@@ -97,7 +98,7 @@ export class CommandSystem implements System {
     this.show();
   }
 
-  private deploy(): void {
+  private deploy(restored = false): void {
     if (this.deployed) return;
     const v = this.transform(this.parts.vehicle);
     const [x, , z] = v.position;
@@ -107,6 +108,7 @@ export class CommandSystem implements System {
     hq.position = [x, 0, z]; hq.teleported = true;
     this.ground.obstacles.push({ x, z, r: HQ_RADIUS });
     this.onDeploy(x, z);
+    if (!restored) void announce('hq-deployed');
     this.show();
   }
 

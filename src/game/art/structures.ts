@@ -1,4 +1,4 @@
-import { merge } from '@engine/index';
+import { makeRandom, merge } from '@engine/index';
 import type { MeshData } from '@engine/index';
 import { ball, block, drum, pipe } from './shapes';
 
@@ -151,4 +151,15 @@ export function harvester(ACCENT: number): MeshData {
   const p = [block(DARK, 1, 0.2, 0.7, 0, 0.25, 0), block(ACCENT, 0.55, 0.35, 0.66, -0.18, 0.52, 0), block(HULL, 0.36, 0.45, 0.6, 0.35, 0.57, 0), block(GLASS, 0.04, 0.16, 0.5, 0.54, 0.65, 0)];
   for (const x of [-0.32, 0.32]) for (const z of [-0.4, 0.4]) p.push(pipe(DARK, 0.2, 0.18, 'z', x, 0.2, z, 10));
   return merge(p);
+}
+
+/** Scrap, broken plates and a scorched patch lying round a building of this radius. */
+export function debris(radius: number, seed: number): MeshData {
+  const random = makeRandom(seed);
+  const parts = [drum(0x2b2220, radius * 0.5, radius * 0.45, 0.02, radius * 0.55, 0, radius * 0.5, 9)];
+  for (let i = 0; i < 14; i++) {
+    const a = random() * Math.PI * 2, d = radius * (0.85 + random() * 0.3);
+    parts.push(block(i % 3 ? 0x4a4440 : 0x6b4a34, 0.08 + random() * 0.22, 0.03 + random() * 0.1, 0.06 + random() * 0.14, Math.cos(a) * d, 0.06, Math.sin(a) * d, random() * 3));
+  }
+  return merge(parts);
 }

@@ -13,11 +13,11 @@
 
   <aside id="panel" hidden>
     <header><span id="who"></span></header>
-    <button id="playSurvivor" type="button">Survivor ▶</button>
-    <div id="credits"></div>
-    <div id="power"><div id="powerFill"></div><span id="powerText"></span></div>
+    <button id="playSurvivor" type="button" data-icon="survivor">Survivor</button>
+    <div class="readout" data-icon="credits"><div id="credits"></div></div>
+    <div class="readout" data-icon="power"><div id="power"><div id="powerFill"></div><span id="powerText"></span></div></div>
     <nav id="tabs">
-      <button type="button" data-tab="structures">Build</button><button type="button" data-tab="defences">Defend</button><button type="button" data-tab="upgrades">Boost</button><button type="button" data-tab="units">Units</button><button type="button" data-tab="intel">Goals</button>
+      <button type="button" data-tab="structures" data-icon="build" title="Build"><span>Build</span></button><button type="button" data-tab="defences" data-icon="defences" title="Defend"><span>Defend</span></button><button type="button" data-tab="upgrades" data-icon="upgrades" title="Boost"><span>Boost</span></button><button type="button" data-tab="units" data-icon="units" title="Units"><span>Units</span></button><button type="button" data-tab="intel" data-icon="goals" title="Goals"><span>Goals</span></button>
     </nav>
     <section id="tab-structures"></section>
     <section id="tab-defences" hidden></section>
@@ -27,6 +27,7 @@
     <strong id="alert"></strong>
     <div id="orders" hidden></div>
     <div id="selection"></div>
+    <button id="hqSkin" type="button" hidden></button>
     <canvas id="minimap" width="240" height="240" aria-label="Map"></canvas>
     <footer><label><input id="peaceful" type="checkbox"> Peaceful (no raids)</label><button id="restart" type="button">Start over</button></footer>
   </aside>

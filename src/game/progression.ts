@@ -31,13 +31,17 @@ const CORE_NAMES: Record<FactionId, Record<Core, string>> = {
 export interface Records { bestTime: number; maxLevel: number; kills: number; wins: number; hardWins: number; supplyDrops: number; midBosses: number; refineries: number }
 export interface Run { seconds: number; level: number; kills: number; won: boolean; hard: boolean; supplyDrops: number; midBosses: number; refineries: number; credits: number }
 
-export interface SavedBuilding { kind: Kind; x: number; z: number; rank: number; spent: number; health?: number }
+export interface SavedBuilding { kind: Kind; x: number; z: number; rank: number; spent: number; health?: number; skin?: number }
 export interface Save {
   credits: number;
   base: { x: number; z: number; buildings: SavedBuilding[] } | null;
   recruited: string[];
   /** Discovered ground of the base map. */
   seen?: string;
+  /** Seconds to the next raid, so that leaving the base does not put it off. */
+  raidWait?: number;
+  /** Which headquarters skin is worn. */
+  hqSkin?: number;
   /** No raids. */
   peaceful?: boolean;
   goals: string[];
@@ -58,8 +62,8 @@ const series = (stat: keyof Records, text: (n: number) => string, steps: [need: 
 export const GOALS: Goal[] = [
   ...series('bestTime', (n) => `Survive ${n / 60} minutes.`, [[180, 100, 'passive:experience'], [300, 200, 'weapon:cannon'], [360, 300, 'unit:1'], [480, 400, 'stage:2'], [540, 500, 'weapon:beam'], [600, 1000]]),
   ...series('maxLevel', (n) => `Reach level ${n}.`, [[10, 100, 'passive:speed'], [20, 300, 'weapon:lightning'], [30, 500, 'unit:2'], [40, 1000, 'stage:3'], [50, 1500, 'passive:blast'], [60, 2000]]),
-  ...series('kills', (n) => `Destroy ${n.toLocaleString('en-US')} enemies in total.`, [[500, 200, 'passive:pickup'], [2000, 300, 'weapon:aura'], [5000, 500, 'building:beamTower', 'building:gatling'], [20000, 1000, 'unit:3'], [50000, 2000, 'stage:4'], [100000, 5000], [250000, 10000]]),
-  ...series('wins', (n) => (n === 1 ? "Win a run." : `Win ${n} runs.`), [[1, 1000, 'weapon:rockets'], [3, 2000, 'unit:4'], [5, 3000, 'stage:5'], [10, 5000, 'stage:6'], [25, 10000]]),
+  ...series('kills', (n) => `Destroy ${n.toLocaleString('en-US')} enemies in total.`, [[500, 200, 'passive:pickup'], [2000, 300, 'weapon:aura'], [5000, 500, 'building:beamTower', 'building:gatling'], [20000, 1000, 'unit:3'], [50000, 2000, 'stage:4'], [100000, 5000], [250000, 10000, 'building:projectileHall']]),
+  ...series('wins', (n) => (n === 1 ? "Win a run." : `Win ${n} runs.`), [[1, 1000, 'weapon:rockets', 'building:revivalHall'], [3, 2000, 'unit:4'], [5, 3000, 'stage:5'], [10, 5000, 'stage:6', 'building:curseHall'], [25, 10000]]),
   ...series('hardWins', (n) => (n === 1 ? "Win a run on hard." : `Win ${n} runs on hard.`), [[1, 3000, 'passive:cooldown'], [3, 8000]]),
   ...series('supplyDrops', (n) => (n === 1 ? "Open a supply drop." : `Open ${n} supply drops in total.`), [[1, 100, 'weapon:missiles'], [15, 500, 'passive:regen'], [40, 1500], [100, 4000]]),
   ...series('midBosses', (n) => (n === 1 ? "Destroy a mid-boss." : `Destroy ${n} mid-bosses in total.`), [[1, 300, 'weapon:drones'], [3, 1000, 'weapon:bombs', 'building:missileBattery'], [10, 3000, 'building:lightningTower'], [25, 6000]]),
@@ -72,7 +76,9 @@ export const buildingName = (faction: FactionId, kind: Kind): string => (CORE_NA
 const START_BUILDINGS: Kind[] = ['power', 'refinery', 'gunPost', 'barracks'];
 
 export const isUnlocked = (save: Save, unlock: string): boolean => GOALS.some((g) => save.goals.includes(g.id) && g.unlocks.includes(unlock));
-export const canBuild = (save: Save, kind: Kind): boolean => START_BUILDINGS.includes(kind) || !!KINDS[kind].perk || isUnlocked(save, `building:${kind}`);
+const LOCKED_HALLS: Kind[] = ['projectileHall', 'revivalHall', 'curseHall'];
+export const canBuild = (save: Save, kind: Kind): boolean =>
+  START_BUILDINGS.includes(kind) || (!!KINDS[kind].perk && !LOCKED_HALLS.includes(kind)) || isUnlocked(save, `building:${kind}`);
 export const unitsOf = (faction: FactionId): Unit[] => UNITS.filter((u) => u.faction === faction);
 
 export type UnitState = 'owned' | 'forSale' | 'locked';

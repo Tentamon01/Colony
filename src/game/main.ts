@@ -2,6 +2,7 @@ import { Engine } from '@engine/index';
 import { ColonyScene } from './colonyScene';
 import { firstLaunch } from './firstLaunch';
 import { hub } from './hub';
+import { decorate } from './icons';
 import { PixelRenderer } from './pixelRenderer';
 import { clearProfile, loadProfile, saveProfile } from './profile';
 import { clearSave, loadSave, writeSave } from './storage';
@@ -43,6 +44,7 @@ if (setup) {
     engine.scenes.pop(); clearProfile(); clearSave(); location.reload();
   });
   hub(save, profile.faction.id);
+  decorate(document);
   await engine.scenes.goto(new ColonyScene(profile, save));
 }
 canvas.focus();

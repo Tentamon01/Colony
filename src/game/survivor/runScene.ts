@@ -3,7 +3,11 @@ import {
   box, hex, makeRandom, quatYaw, setInstance, sphere,
 } from '@engine/index';
 import type { InstancedMeshData, MeshData, Quat, Vec3 } from '@engine/index';
-import { gunPost, harvester, refinery, selectionRing } from '../art/structures';
+import { harvester, selectionRing } from '../art/structures';
+import { factionBuilding, still } from '../art/buildings';
+import { plating, skin as skinned } from '../art/surface';
+import { announce } from '../announce';
+import { weather } from '../art/weather';
 import { crystals, pebbles, rock, terrain } from '../art/terrain';
 import { Fog } from '../fog';
 import { fogTiles } from '../fogTiles';
@@ -13,10 +17,11 @@ import type { Profile } from '../profile';
 import { canBuild, isUnlocked, recordRun } from '../progression';
 import type { Save } from '../progression';
 import { writeSave } from '../storage';
+import { awayRaid } from './awayRaid';
 import { enemyModel, playerModel } from './models';
 import { ARMIES, enemyFaction } from './stages';
 import type { Stage } from './stages';
-import { BUILDS, PASSIVES, RUN_SECONDS, Sim, TIERS, UNIT_STATS, WEAPONS, experienceNeeded } from './sim';
+import { BUILDS, EVENTS, PASSIVES, RUN_SECONDS, Sim, TIERS, UNIT_STATS, WEAPONS, experienceNeeded } from './sim';
 import type { BuildId, Choice, Difficulty } from './sim';
 
 const HALF = 40;
@@ -64,7 +69,7 @@ export class RunScene extends Scene {
     }
 
     const sim = new Sim({ seed: Date.now(), half: HALF, obstacles, slot: this.slot, difficulty: this.difficulty, stageHealth: this.stage.health, bonus: perks(this.save.base?.buildings ?? []), unlocked: (u) => isUnlocked(this.save, u) });
-    const player = place(playerModel(UNIT_STATS[this.slot]!.vehicle, faction.accent), [0, 0, 0]);
+    const player = place(weather(playerModel(UNIT_STATS[this.slot]!.vehicle, faction.accent), 3, 0.7), [0, 0, 0]);
     const aura = place(selectionRing(faction.accent, 1), [0, 0.15, 0]);
 
     const enemies = TIERS.map((_, tier) => many(enemyModel(tier, army.color), 450));
@@ -78,8 +83,14 @@ export class RunScene extends Scene {
     const bursts = many(selectionRing(0xffb04a, 1), 80, glow);
     const crates = many(box(0.6, 0.6, 0.6, hex(0x8fe08a)), 24, glow);
     const fields = many(crystals(map.seed), 3);
-    const mills = many(refinery(faction.accent), 2);
-    const guards = many(gunPost(faction.accent), 4);
+    const plated = r.createMaterial({ vertexColors: true, flatShading: true, map: plating(), bumpScale: 0.03, roughness: 0.75, metalness: 0.15 });
+    const built = (kind: 'refinery' | 'gunPost', seed: number, capacity: number) => {
+      const m = many(skinned(weather(still(factionBuilding(faction.id, faction.accent, kind)), seed, 0.45)), capacity, plated);
+      m.castShadow = true;
+      return m;
+    };
+    const mills = built('refinery', 4, 2);
+    const guards = built('gunPost', 5, 4);
     const trucks = many(harvester(faction.accent), 2);
 
     this.world.add(this.world.create(), LightSource).desc = { kind: 'hemisphere', sky: hex(0xbfd0ff), ground: hex(0x40281c), intensity: 0.6 };
@@ -97,7 +108,7 @@ export class RunScene extends Scene {
     let paused = false, finished = false, shown = '';
     const overlay = el('#overlay'), hud = el('#runHud');
     hud.hidden = false;
-    let met = 0;
+    let met = 0, said = '';
 
     const dialog = (title: string, lines: string[], buttons: [string, () => void][]) => {
       const heading = document.createElement('h2');
@@ -123,12 +134,15 @@ export class RunScene extends Scene {
         seconds: sim.time, level: sim.level, kills: sim.kills, won: sim.over === 'won', hard: this.difficulty === 'hard',
         supplyDrops: sim.supplyDrops, midBosses: sim.midBosses, refineries: sim.refineriesBuilt, credits: sim.payout,
       });
+      const raid = awayRaid(this.save, sim.time);
       writeSave(this.save);
+      void announce(done.length ? 'goal-complete' : sim.over === 'won' ? 'run-won' : 'run-lost');
       dialog(sim.over === 'won' ? 'You survived' : 'Run over', [
         `${this.stage.name} · against ${army.name}`,
         `Time ${clock(sim.time)} · level ${sim.level} · kills ${sim.kills}`,
         `Earned ${this.save.credits - before} credits (now ${this.save.credits})`,
         ...done.map((g) => `Goal done: ${g.hint}`),
+        ...(raid ? [raid] : []),
         ...(done.some((g) => g.unlocks.includes('building:beamTower')) && canBuild(this.save, 'beamTower') ? ['New building unlocked.'] : []),
       ], [['Back to base', () => location.reload()]]);
     };
@@ -216,7 +230,13 @@ export class RunScene extends Scene {
         // Name each boss as it arrives.
         const boss = sim.enemies.find((e) => e.rank === 'midBoss' || e.rank === 'finalBoss');
         const rank = boss ? (boss.rank === 'midBoss' ? 1 : 2) : 0;
-        if (rank > met) { met = rank; sim.notice = { text: `${rank === 1 ? army.midBoss : army.finalBoss} is coming`, left: 4 }; }
+        if (rank > met) { met = rank; void announce('boss-incoming'); sim.notice = { text: `${rank === 1 ? army.midBoss : army.finalBoss} is coming`, left: 4 }; }
+        const news = sim.notice.left > 0 ? sim.notice.text : '';
+        if (news !== said) {
+          said = news;
+          const line = news === EVENTS.storm ? 'storm' : news === EVENTS.nuke ? 'nuke-warning' : news === EVENTS.supply ? 'supply-drop' : null;
+          if (line) void announce(line);
+        }
         el('#notice').textContent = sim.notice.left > 0 ? sim.notice.text : '';
 
         const text = `${clock(sim.time)} / ${clock(RUN_SECONDS)}|${Math.ceil(sim.health)}/${sim.maxHealth}|${sim.level}|${sim.kills}|${sim.payout}`;

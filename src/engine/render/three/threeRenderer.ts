@@ -82,7 +82,12 @@ export class ThreeRenderer implements Renderer {
   private makeMaterial(d: MaterialDesc): THREE.Material {
     const common = { color: this.color(d.color ?? [1, 1, 1]), vertexColors: !!d.vertexColors, opacity: d.opacity ?? 1, transparent: (d.opacity ?? 1) < 1, side: d.doubleSided ? THREE.DoubleSide : THREE.FrontSide };
     if (d.unlit) return new THREE.MeshBasicMaterial(common);
-    return new THREE.MeshStandardMaterial({ ...common, roughness: d.roughness ?? 0.9, metalness: d.metalness ?? 0, flatShading: !!d.flatShading, emissive: this.color(d.emissive ?? [0, 0, 0]), emissiveIntensity: d.emissiveIntensity ?? 1 });
+    let surface = {};
+    if (d.map) {
+      const map = new THREE.CanvasTexture(d.map); map.wrapS = map.wrapT = THREE.RepeatWrapping; map.anisotropy = 4;
+      surface = { map, bumpMap: map, bumpScale: d.bumpScale ?? 0.02 };
+    }
+    return new THREE.MeshStandardMaterial({ ...common, ...surface, roughness: d.roughness ?? 0.9, metalness: d.metalness ?? 0, flatShading: !!d.flatShading, emissive: this.color(d.emissive ?? [0, 0, 0]), emissiveIntensity: d.emissiveIntensity ?? 1 });
   }
 
   createMaterial(desc: MaterialDesc): Handle { const h = this.newHandle(); this.materials.set(h, this.makeMaterial(desc)); return h; }

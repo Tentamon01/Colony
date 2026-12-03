@@ -1,10 +1,20 @@
 import {
   CameraComponent, EnvironmentComponent, LightSource, MeshRenderer, RenderSystem, Scene, Transform,
-  hex, makeRandom, quatYaw,
+  box, hex, makeRandom, merge, quatYaw,
 } from '@engine/index';
 import type { MeshData, Vec3 } from '@engine/index';
 import { ARMIES, enemyFaction } from './survivor/stages';
-import { barracks, beamTower, commandVehicle, gatling, gunPost, hall, harvester, headquarters, lightningTower, missileBattery, powerPlant, raider, refinery, selectionRing } from './art/structures';
+import { weather } from './art/weather';
+import { mesh as dishMesh, plating, skin as skinned } from './art/surface';
+import { HQ_SKINS, factionHq } from './art/factionHq';
+import { writeSave } from './storage';
+import { KINDS } from './base';
+import type { Kind } from './base';
+import { ball } from './art/shapes';
+import { commandVehicle, debris, harvester, raider, selectionRing } from './art/structures';
+import { factionBuilding, still } from './art/buildings';
+import { Animator } from './animator';
+import type { Moving } from './art/moving';
 import { crystals, pebbles, rock, terrain } from './art/terrain';
 import type { Profile } from './profile';
 import type { Save } from './progression';
@@ -40,10 +50,52 @@ export class ColonyScene extends Scene {
 
     place(terrain(HALF, map), [0, 0, 0]);
     place(pebbles(HALF, map), [0, 0, 0]);
-    const vehicle = place(commandVehicle(faction.accent), [0, 0, 0]);
+    const vehicle = place(weather(commandVehicle(faction.accent), 3, 0.8), [0, 0, 0]);
     const ring = place(selectionRing(0x7cf0a0, 1.7), [0, 0.1, 0]);
     const marker = place(selectionRing(0x7cf0a0, 0.45), [0, 0.1, 0]);
-    const base = place(headquarters(faction.accent), [0, 0, 0]);
+    const base = place(box(0.01, 0.01, 0.01), [0, 0, 0]);
+    // Windows and lamps shine by themselves.
+    const glow = place(box(0.01, 0.01, 0.01), [0, 0, 0]);
+    this.world.get(glow, MeshRenderer)!.material = r.createMaterial({ vertexColors: true, unlit: true });
+    this.world.get(glow, MeshRenderer)!.castShadow = false;
+    // The lamps are always there and only turned up: the number of lights must not change during play.
+    const lamps = [0, 1, 2].map(() => {
+      const e = this.world.create();
+      this.world.add(e, Transform);
+      this.world.add(e, LightSource).desc = { kind: 'point', color: hex(0xffb459), intensity: 0, distance: 5, decay: 1.2 };
+      return e;
+    });
+    let lit = false, spots: Vec3[] = [];
+    let moving: { moves: Moving[]; smoke: Vec3[] } = { moves: [], smoke: [] }, hqParts: number[] = [];
+    const skinMaterials = HQ_SKINS.map(({ plates }) => r.createMaterial({ vertexColors: true, flatShading: true, map: plating(plates), bumpScale: 0.03, roughness: 0.75, metalness: 0.15 }));
+    /** Puts the headquarters on in a skin: its own mesh, plating and lamp places. */
+    const wearSkin = (skin: number) => {
+      const hq = factionHq(faction.id, faction.accent, skin);
+      const { wear } = HQ_SKINS[skin]!;
+      const swap = (entity: number, mesh: MeshData) => {
+        const m = this.world.get(entity, MeshRenderer)!;
+        if (m.handle) { r.destroy(m.handle); m.handle = 0; r.release(m.geometry); }
+        m.geometry = r.createGeometry(mesh);
+        this.world.get(entity, Transform)!.teleported = true;
+      };
+      swap(base, skinned(merge([weather(hq.body, 5, wear), debris(2.5, 6)])));
+      swap(glow, hq.glow);
+      this.world.get(base, MeshRenderer)!.material = skinMaterials[skin]!;
+      spots = hq.lamps;
+      moving = hq;
+      lit = false;
+    };
+    let skinIndex = Math.min(HQ_SKINS.length - 1, this.save.hqSkin ?? 0);
+    wearSkin(skinIndex);
+    const skinButton = document.querySelector<HTMLButtonElement>('#hqSkin')!;
+    skinButton.textContent = `HQ skin: ${HQ_SKINS[skinIndex]!.name}`;
+    skinButton.onclick = () => {
+      skinIndex = (skinIndex + 1) % HQ_SKINS.length;
+      this.save.hqSkin = skinIndex;
+      writeSave(this.save);
+      skinButton.textContent = `HQ skin: ${HQ_SKINS[skinIndex]!.name}`;
+      wearSkin(skinIndex);
+    };
 
     const random = makeRandom(map.seed);
     // Three ore fields, spread round the landing place.
@@ -65,31 +117,79 @@ export class ColonyScene extends Scene {
       obstacles.push({ x, z, r: size * 0.7 });
     }
 
-    this.world.add(this.world.create(), LightSource).desc = { kind: 'hemisphere', sky: hex(0xbfd0ff), ground: hex(0x40281c), intensity: 0.55 };
+    this.world.add(this.world.create(), LightSource).desc = { kind: 'hemisphere', sky: hex(0xbfd0ff), ground: hex(0x40281c), intensity: 0.4 };
     const sun = this.world.create();
-    this.world.add(sun, LightSource).desc = { kind: 'directional', color: hex(0xffe6c0), intensity: 1.15, direction: [-0.75, -0.8, -0.25], castShadow: true, shadow: { size: 34, mapSize: 4096 } };
+    this.world.add(sun, LightSource).desc = { kind: 'directional', color: hex(0xffd2a0), intensity: 1.05, direction: [-0.75, -0.62, -0.25], castShadow: true, shadow: { size: 34, mapSize: 4096 } };
     this.world.add(sun, Transform);
 
     this.world.add(this.world.create(), CameraComponent).state = { kind: 'orthographic', position: [30, 34, 30], target: [0, 0, 0], size: 18, near: 0.1, far: 200 };
     this.world.add(this.world.create(), EnvironmentComponent).env = { background: [0, 0, 0], fogColor: [0, 0, 0], fogDensity: 0, exposure: 1 };
 
     this.addSystem(new RenderSystem());
+    const animator = this.addSystem(new Animator());
     const ground = new Ground(HALF, obstacles);
     const fog = new Fog(HALF, this.save.seen);
     fog.reveal(0, 0, 11);
     const cursor = place(selectionRing(0xfff2b0, 1), [0, 0.2, 0]);
     this.world.get(cursor, MeshRenderer)!.visible = false;
+    const unlit = this.world.get(glow, MeshRenderer)!.material;
+    const smokeMaterial = r.createMaterial({ color: hex(0x8a8580), opacity: 0.4, unlit: true });
+    const dishMaterial = r.createMaterial({ vertexColors: true, flatShading: true, map: dishMesh(), bumpScale: 0.008, roughness: 0.4, metalness: 0.25 });
+    const puff = ball(0xffffff, 0.22, 0, 0, 0, 8, 6);
+    /** The moving parts and smoke of a model standing at `position`. */
+    const animate = (model: { moves: Moving[]; smoke: Vec3[] }, skin: number, position: Vec3): number[] => {
+      const out: number[] = [];
+      const world = (p: Vec3): Vec3 => [position[0] + p[0], position[1] + p[1], position[2] + p[2]];
+      for (const move of model.moves) {
+        for (const [mesh, lit] of [[move.mesh, false], [move.glow, true]] as const) {
+          if (!mesh) continue;
+          const at = world(move.at), e = place(lit ? mesh : skinned(mesh), at);
+          const m = this.world.get(e, MeshRenderer)!;
+          m.material = lit ? unlit : move.finish === 'dish' ? dishMaterial : skinMaterials[skin]!;
+          m.castShadow = !lit;
+          animator.add(e, at, move.motion, move.speed, undefined, move.aims ? `${position[0]},${position[2]}` : undefined);
+          out.push(e);
+        }
+      }
+      for (const vent of model.smoke) {
+        for (let i = 0; i < 4; i++) {
+          const at = world(vent), e = place(puff, at);
+          const m = this.world.get(e, MeshRenderer)!;
+          m.material = smokeMaterial;
+          m.castShadow = m.receiveShadow = false;
+          animator.add(e, at, 'smoke', 0.35, i / 4);
+          out.push(e);
+        }
+      }
+      return out;
+    };
+    // Each building is made once for each skin asked for.
+    const made = new Map<string, { body: MeshData; glow: MeshData; moves: Moving[]; smoke: Vec3[] }>();
+    const model = (kind: Kind, skin: number) => {
+      let m = made.get(`${kind}:${skin}`);
+      if (!m) {
+        const raw = factionBuilding(faction.id, faction.accent, kind, skin);
+        m = { ...raw, body: skinned(weather(raw.body, 20 + Object.keys(KINDS).indexOf(kind), HQ_SKINS[skin]!.wear)) };
+        made.set(`${kind}:${skin}`, m);
+      }
+      return m;
+    };
+    const building = (kind: Kind, skin: number, position: Vec3) => {
+      const m = model(kind, skin);
+      const walls = place(m.body, position), lights = place(m.glow, position);
+      this.world.get(walls, MeshRenderer)!.material = skinMaterials[skin]!;
+      const light = this.world.get(lights, MeshRenderer)!;
+      light.material = unlit;
+      light.castShadow = false;
+      return [walls, lights, ...animate(m, skin, position)];
+    };
     const baseSystem = new BaseSystem(ground, ore, {
       place,
-      buildings: {
-        power: powerPlant(faction.accent), refinery: refinery(faction.accent), gunPost: gunPost(faction.accent), beamTower: beamTower(faction.accent),
-        missileBattery: missileBattery(faction.accent), lightningTower: lightningTower(faction.accent), gatling: gatling(faction.accent), barracks: barracks(faction.accent),
-        damageHall: hall(faction.accent, 0xd8463a, 1), healthHall: hall(faction.accent, 0x4fbf5f, 0.8), armourHall: hall(faction.accent, 0x8d97a8, 0.5),
-        repairHall: hall(faction.accent, 0xffd24a, 0.6), creditsHall: hall(faction.accent, 0xe8b830, 1.2), experienceHall: hall(faction.accent, 0x56d6c9, 1.1),
-        pickupHall: hall(faction.accent, 0xc66ad8, 0.9), cooldownHall: hall(faction.accent, 0x5a8fe0, 1.3), blastHall: hall(faction.accent, 0xf07a2a, 0.7), speedHall: hall(faction.accent, 0xf4f4f4, 1.4),
-      },
-      raider: raider(ARMIES[enemyFaction(faction.id, 1)].color),
-      harvester: harvester(faction.accent),
+      building,
+      aim: (x: number, z: number, tx: number, tz: number) => animator.aim(x, z, tx, tz),
+      picture: (kind: Kind) => still(model(kind, 0)),
+      harvester: weather(harvester(faction.accent), 8),
+      raider: weather(raider(ARMIES[enemyFaction(faction.id, 1)].color), 11),
       cursor,
     }, this.save, faction.id, fog);
     // Before the command system, so that the click that deploys does not also select in the base.
@@ -101,8 +201,29 @@ export class ColonyScene extends Scene {
     this.addSystem(new MinimapSystem(ground, ore, vehicle, () => camera.centre, (x, z) => camera.look(x, z), () => baseSystem.lowPower, fog));
     this.addSystem(new TroopSystem(ground, fog, baseSystem, {
       place, ring: selectionRing(0x7cf0a0, 0.6),
-      models: { guard: playerModel(false, faction.accent), scout: playerModel(true, faction.accent) },
+      models: { guard: weather(playerModel(false, faction.accent), 9, 0.7), scout: weather(playerModel(true, faction.accent), 10, 0.7) },
     }));
+    this.addSystem({
+      name: 'headquarters-light',
+      update: () => {
+        const on = this.world.get(base, MeshRenderer)!.visible;
+        this.world.get(glow, MeshRenderer)!.visible = on;
+        skinButton.hidden = !on;
+        if (on === lit) return;
+        lit = on;
+        for (const e of hqParts) this.world.destroy(e);
+        hqParts = on ? animate(moving, skinIndex, this.world.get(base, Transform)!.position) : [];
+        const at = this.world.get(base, Transform)!.position;
+        this.world.get(glow, Transform)!.position = [at[0], at[1], at[2]];
+        lamps.forEach((lamp, i) => {
+          const [x, y, z] = spots[i]!;
+          this.world.get(lamp, Transform)!.position = [at[0] + x, y, at[2] + z];
+          const light = this.world.get(lamp, LightSource)!;
+          if (light.desc.kind === 'point') light.desc.intensity = on ? 1.1 : 0;
+          light.dirty = true;
+        });
+      },
+    });
     const paintFog = fogTiles(this.world, r, fog);
     this.addSystem({
       name: 'fog',
