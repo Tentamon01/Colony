@@ -4,12 +4,14 @@ import type { BaseSystem } from './baseSystem';
 import type { Fog } from './fog';
 import type { Ground, Point } from './ground';
 import { icon } from './icons';
+import { wear } from './puppet';
+import type { Puppet } from './puppet';
 import { announce } from './announce';
 import type { IconName } from './icons';
 import { Troops } from './troops';
 import type { Order, Troop, TroopKind } from './troops';
 
-export interface TroopArt { place: (mesh: MeshData, position: Vec3) => Entity; models: Record<TroopKind, MeshData>; ring: MeshData }
+export interface TroopArt { place: (mesh: MeshData, position: Vec3) => Entity; models: Record<TroopKind, MeshData>; ring: MeshData; puppets: Record<TroopKind, Puppet> }
 
 /** Selecting troops (click or drag a box), right-click to move, and the order buttons. */
 export class TroopSystem implements System {
@@ -17,7 +19,8 @@ export class TroopSystem implements System {
   private scene!: Scene;
   readonly troops: Troops;
   private readonly selected = new Set<number>();
-  private readonly shown = new Map<number, { body: Entity; ring: Entity }>();
+  private readonly shown = new Map<number, { body: Entity; ring: Entity; troop: Troop }>();
+  private readonly fallen: { body: Entity; kind: TroopKind; since: number }[] = [];
   private patrolling = false;
   private from: { x: number; y: number } | null = null;
   private rightDrag = 0;
@@ -88,11 +91,24 @@ export class TroopSystem implements System {
   private draw(): void {
     const world = this.scene.world;
     const alive = new Map<number, Troop>(this.troops.list.map((t) => [t.id, t]));
-    for (const [id, e] of this.shown) if (!alive.has(id)) { void announce('unit-lost'); world.destroy(e.body); world.destroy(e.ring); this.shown.delete(id); this.selected.delete(id); }
+    const now = performance.now() / 1000;
+    for (const [id, e] of this.shown) if (!alive.has(id)) {
+      void announce('unit-lost');
+      // Killed troops fall where they stood; those dismissed with their barracks just go.
+      if (e.troop.health <= 0) this.fallen.push({ body: e.body, kind: e.troop.kind, since: now }); else world.destroy(e.body);
+      world.destroy(e.ring); this.shown.delete(id); this.selected.delete(id);
+    }
+    for (let i = this.fallen.length - 1; i >= 0; i--) {
+      const f = this.fallen[i]!;
+      if (now - f.since > 2) { world.destroy(f.body); this.fallen.splice(i, 1); }
+      else wear(world, f.body, this.art.puppets[f.kind], 'death', now - f.since);
+    }
     for (const t of alive.values()) {
       let e = this.shown.get(t.id);
-      if (!e) { e = { body: this.art.place(this.art.models[t.kind], [t.x, 0, t.z]), ring: this.art.place(this.art.ring, [t.x, 0.1, t.z]) }; this.shown.set(t.id, e); }
+      if (!e) { e = { body: this.art.place(this.art.models[t.kind], [t.x, 0, t.z]), ring: this.art.place(this.art.ring, [t.x, 0.1, t.z]), troop: t }; this.shown.set(t.id, e); }
       const body = world.get(e.body, Transform)!, ring = world.get(e.ring, Transform)!;
+      const moved = Math.hypot(t.x - body.position[0], t.z - body.position[2]) > 0.001;
+      wear(world, e.body, this.art.puppets[t.kind], moved ? (t.firing ? 'walkAttack' : 'walk') : t.firing ? 'attack' : 'idle', now + t.id * 0.37);
       body.position = [t.x, 0, t.z]; body.rotation = quatYaw(t.facing); body.teleported = true;
       ring.position = [t.x, 0.1, t.z]; ring.teleported = true;
       world.get(e.ring, MeshRenderer)!.visible = this.selected.has(t.id);

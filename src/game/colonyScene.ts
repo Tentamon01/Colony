@@ -11,7 +11,7 @@ import { writeSave } from './storage';
 import { KINDS } from './base';
 import type { Kind } from './base';
 import { ball } from './art/shapes';
-import { commandVehicle, debris, harvester, raider, selectionRing } from './art/structures';
+import { debris, selectionRing } from './art/structures';
 import { factionBuilding, still } from './art/buildings';
 import { Animator } from './animator';
 import type { Moving } from './art/moving';
@@ -24,9 +24,11 @@ import { MinimapSystem } from './minimapSystem';
 import { Fog } from './fog';
 import { fogTiles } from './fogTiles';
 import { TroopSystem } from './troopSystem';
-import { playerModel } from './survivor/models';
+import { commandTruck, oreHauler, raiderModel, scoutModel, unitModel } from './art/units';
 import { CommandSystem } from './commandSystem';
+import { puppet, wear } from './puppet';
 import { Ground } from './ground';
+import { CLEAR, LAYOUTS } from './layouts';
 import type { Circle } from './ground';
 
 const HALF = 24;
@@ -50,7 +52,14 @@ export class ColonyScene extends Scene {
 
     place(terrain(HALF, map), [0, 0, 0]);
     place(pebbles(HALF, map), [0, 0, 0]);
-    const vehicle = place(weather(commandVehicle(faction.accent), 3, 0.8), [0, 0, 0]);
+    const unitSkin = r.createMaterial({ vertexColors: true, flatShading: true, map: plating(7), bumpScale: 0.015, roughness: 0.7, metalness: 0.2 });
+    /** Places a soldier or vehicle in its plated skin. */
+    const placeUnit = (mesh: MeshData, position: Vec3) => {
+      const e = place(mesh, position);
+      this.world.get(e, MeshRenderer)!.material = unitSkin;
+      return e;
+    };
+    const vehicle = placeUnit(skinned(weather(commandTruck(faction.accent), 3, 0.5)), [0, 0, 0]);
     const ring = place(selectionRing(0x7cf0a0, 1.7), [0, 0.1, 0]);
     const marker = place(selectionRing(0x7cf0a0, 0.45), [0, 0.1, 0]);
     const base = place(box(0.01, 0.01, 0.01), [0, 0, 0]);
@@ -98,23 +107,26 @@ export class ColonyScene extends Scene {
     };
 
     const random = makeRandom(map.seed);
-    // Three ore fields, spread round the landing place.
-    const turn = random() * Math.PI * 2;
-    const ore = [0, 1, 2].map((i) => {
-      const a = turn + (i * Math.PI * 2) / 3, d = 11 + random() * 6;
-      return { x: Math.cos(a) * d, z: Math.sin(a) * d };
-    });
+    const layout = LAYOUTS[map.id]!;
+    const ore = layout.ore;
     const obstacles: Circle[] = ore.map((o, i) => {
       place(crystals(map.seed + i), [o.x, 0, o.z]);
       place(crystals(map.seed + i + 9), [o.x + 0.7, 0, o.z - 0.4], 2);
       return { ...o, r: 1.4 };
     });
-    for (let i = 0; i < map.rocks; i++) {
+    // A base saved before the maps had layouts keeps its ground: no rock rises through a building.
+    const built = this.save.base ? [{ x: this.save.base.x, z: this.save.base.z, r: 2.6 }, ...this.save.base.buildings.map((b) => ({ x: b.x, z: b.z, r: KINDS[b.kind].radius }))] : [];
+    layout.rocks.forEach((spot, i) => {
+      if (built.some((b) => Math.hypot(spot.x - b.x, spot.z - b.z) < spot.r + b.r)) return;
+      place(rock(spot.r, map.seed + 100 + i, map), [spot.x, 0, spot.z], random() * Math.PI);
+      obstacles.push({ x: spot.x, z: spot.z, r: spot.r * 0.9 });
+    });
+    // Loose stones between, small enough never to close a way.
+    for (let i = 0; i < 24; i++) {
       const x = (random() - 0.5) * (HALF * 2 - 2), z = (random() - 0.5) * (HALF * 2 - 2);
-      if (Math.hypot(x, z) < 5 || ore.some((o) => Math.hypot(x - o.x, z - o.z) < 4)) continue;
-      const size = 0.4 + random() * 1.2;
-      place(rock(size * 0.8, map.seed + 100 + i, map), [x, 0, z], random() * Math.PI);
-      obstacles.push({ x, z, r: size * 0.7 });
+      if (Math.hypot(x, z) < CLEAR || [...ore, ...layout.rocks, ...built].some((o) => Math.hypot(x - o.x, z - o.z) < 3)) continue;
+      place(rock(0.3, map.seed + 400 + i, map), [x, 0, z], random() * Math.PI);
+      obstacles.push({ x, z, r: 0.25 });
     }
 
     this.world.add(this.world.create(), LightSource).desc = { kind: 'hemisphere', sky: hex(0xbfd0ff), ground: hex(0x40281c), intensity: 0.4 };
@@ -188,8 +200,13 @@ export class ColonyScene extends Scene {
       building,
       aim: (x: number, z: number, tx: number, tz: number) => animator.aim(x, z, tx, tz),
       picture: (kind: Kind) => still(model(kind, 0)),
-      harvester: weather(harvester(faction.accent), 8),
-      raider: weather(raider(ARMIES[enemyFaction(faction.id, 1)].color), 11),
+      harvester: skinned(weather(oreHauler(faction.accent), 8, 0.5)),
+      placeUnit,
+      puppets: {
+        raider: puppet(r, (pose) => skinned(weather(raiderModel(ARMIES[enemyFaction(faction.id, 1)].color, pose), 11, 0.5))),
+        harvester: puppet(r, (pose) => skinned(weather(oreHauler(faction.accent, pose), 8, 0.5))),
+      },
+      raider: skinned(weather(raiderModel(ARMIES[enemyFaction(faction.id, 1)].color), 11, 0.5)),
       cursor,
     }, this.save, faction.id, fog);
     // Before the command system, so that the click that deploys does not also select in the base.
@@ -200,9 +217,24 @@ export class ColonyScene extends Scene {
     const camera = this.addSystem(new CameraSystem(HALF - 6));
     this.addSystem(new MinimapSystem(ground, ore, vehicle, () => camera.centre, (x, z) => camera.look(x, z), () => baseSystem.lowPower, fog));
     this.addSystem(new TroopSystem(ground, fog, baseSystem, {
-      place, ring: selectionRing(0x7cf0a0, 0.6),
-      models: { guard: weather(playerModel(false, faction.accent), 9, 0.7), scout: weather(playerModel(true, faction.accent), 10, 0.7) },
+      place: (mesh: MeshData, position: Vec3) => (mesh.uvs ? placeUnit(mesh, position) : place(mesh, position)), ring: selectionRing(0x7cf0a0, 0.6),
+      models: { guard: skinned(weather(unitModel(faction.id, 0, faction.accent), 9, 0.4)), scout: skinned(weather(scoutModel(faction.id, faction.accent), 10, 0.4)) },
+      puppets: {
+        guard: puppet(r, (pose) => skinned(weather(unitModel(faction.id, 0, faction.accent, pose), 9, 0.4))),
+        scout: puppet(r, (pose) => skinned(weather(scoutModel(faction.id, faction.accent, pose), 10, 0.4))),
+      },
     }));
+    const truck = puppet(r, (pose) => skinned(weather(commandTruck(faction.accent, pose), 3, 0.5)));
+    const was: Vec3 = [0, 0, 0];
+    this.addSystem({
+      name: 'command-truck',
+      update: () => {
+        const at = this.world.get(vehicle, Transform)!.position;
+        const moved = Math.hypot(at[0] - was[0], at[2] - was[2]) > 0.001;
+        was[0] = at[0]; was[2] = at[2];
+        wear(this.world, vehicle, truck, moved ? 'walk' : 'idle', performance.now() / 1000);
+      },
+    });
     this.addSystem({
       name: 'headquarters-light',
       update: () => {

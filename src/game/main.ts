@@ -29,7 +29,7 @@ const setup = goingOut ? await runSetup(save, profile.faction.id) : null;
 
 if (setup) {
   el('#hud').hidden = true;
-  await engine.scenes.goto(new RunScene(profile, save, setup.unit, setup.difficulty, setup.stage));
+  await engine.scenes.goto(new RunScene(profile, save, setup.unit, setup.difficulty, setup.stage, setup.area));
 } else {
   document.body.classList.add('playing');
   el('#panel').hidden = false;

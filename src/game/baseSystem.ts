@@ -1,3 +1,6 @@
+import { wear } from './puppet';
+import type { Puppet } from './puppet';
+import type { Raider } from './raid';
 import { MeshRenderer, Transform, quatYaw } from '@engine/index';
 import type { Entity, MeshData, Scene, System, Vec3 } from '@engine/index';
 import { cameo } from './cameo';
@@ -28,6 +31,8 @@ export interface BaseArt {
   /** The model for a build button. */
   picture: (kind: Kind) => MeshData;
   raider: MeshData;
+  puppets: { raider: Puppet; harvester: Puppet };
+  placeUnit: (mesh: MeshData, position: Vec3) => Entity;
   harvester: MeshData;
   /** Shown under the pointer while placing, and under the selected building. */
   cursor: Entity;
@@ -57,7 +62,8 @@ export class BaseSystem implements System {
   private readonly repairButton = document.createElement('button');
   private readonly raids = new Raids();
   private readonly skinButton = document.createElement('button');
-  private raiderEntities: Entity[] = [];
+  private readonly raiderEntities = new Map<Raider, Entity>();
+  private readonly wrecks: { entity: Entity; since: number }[] = [];
   private news = { text: '', left: 0 };
 
   constructor(private readonly ground: Ground, private readonly ore: Point[], private readonly art: BaseArt, private readonly save: Save, private readonly faction: FactionId, private readonly fog: Fog) {}
@@ -148,11 +154,26 @@ export class BaseSystem implements System {
     if (lost.length || message) this.store();
 
     const world = this.scene.world, raiders = this.raids.raiders;
-    while (this.raiderEntities.length < raiders.length) this.raiderEntities.push(this.art.place(this.art.raider, [0, 0, 0]));
-    while (this.raiderEntities.length > raiders.length) world.destroy(this.raiderEntities.pop()!);
+    const now = performance.now() / 1000, puppet = this.art.puppets.raider;
+    for (const [r, entity] of this.raiderEntities) {
+      if (raiders.includes(r)) continue;
+      // Shot down: it collapses. One that has plundered simply leaves.
+      if (r.health <= 0) this.wrecks.push({ entity, since: now }); else world.destroy(entity);
+      this.raiderEntities.delete(r);
+    }
+    for (let i = this.wrecks.length - 1; i >= 0; i--) {
+      const w = this.wrecks[i]!;
+      if (now - w.since > 2) { world.destroy(w.entity); this.wrecks.splice(i, 1); }
+      else wear(world, w.entity, puppet, 'death', now - w.since);
+    }
     raiders.forEach((r, i) => {
-      const t = world.get(this.raiderEntities[i]!, Transform);
+      let entity = this.raiderEntities.get(r);
+      if (entity === undefined) this.raiderEntities.set(r, entity = this.art.placeUnit(this.art.raider, [r.x, 0, r.z]));
+      const t = world.get(entity, Transform);
       if (!t) return;
+      const moved = Math.hypot(r.x - t.position[0], r.z - t.position[2]) > 0.001;
+      if (moved) t.rotation = quatYaw(Math.atan2(-(r.z - t.position[2]), r.x - t.position[0]));
+      wear(world, entity, puppet, r.attacking ? 'attack' : moved ? 'walk' : 'idle', now + i * 0.23);
       // A defence firing on it shows as a hop.
       const hit = this.raids.bolts.some((b) => Math.hypot(b.tx - r.x, b.tz - r.z) < 0.6);
       t.position = [r.x, hit ? 0.25 : 0, r.z]; t.teleported = true;
@@ -225,7 +246,7 @@ export class BaseSystem implements System {
     if (home.kind !== 'refinery') return;
     for (let have = this.trucks.filter((t) => t.home === home).length; have < harvesterCount(home.rank); have++) {
       const start = this.beside(home, home.area.r, have);
-      const entity = this.art.place(this.art.harvester, [start.x, 0, start.z]);
+      const entity = this.art.placeUnit(this.art.harvester, [start.x, 0, start.z]);
       this.trucks.push({ entity, home, state: 'toOre', path: [], wait: 0 });
     }
   }
@@ -245,6 +266,7 @@ export class BaseSystem implements System {
 
   private drive(truck: Truck, dt: number): void {
     const t = this.scene.world.get(truck.entity, Transform)!;
+    wear(this.scene.world, truck.entity, this.art.puppets.harvester, truck.state !== 'mining' && truck.path.length ? 'walk' : 'idle', performance.now() / 1000);
     if (truck.state === 'mining') {
       truck.wait -= dt;
       if (truck.wait <= 0) truck.state = 'toHome';

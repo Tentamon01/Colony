@@ -3,10 +3,12 @@ import type { FactionId, Save } from '../progression';
 import { DIFFICULTIES } from './sim';
 import { STAGES, stageOpen } from './stages';
 import type { Stage } from './stages';
+import { stageMaps } from '../maps';
+import type { BigMap } from '../maps';
 import type { Difficulty } from './sim';
 
 /** Which of your units goes out, and how hard it is. */
-export function runSetup(save: Save, faction: FactionId): Promise<{ unit: number; difficulty: Difficulty; stage: Stage }> {
+export function runSetup(save: Save, faction: FactionId): Promise<{ unit: number; difficulty: Difficulty; stage: Stage; area: BigMap }> {
   const menu = document.querySelector<HTMLElement>('#menu')!;
   const choose = <T>(title: string, items: [string, T][]) =>
     new Promise<T>((resolve) => {
@@ -26,10 +28,11 @@ export function runSetup(save: Save, faction: FactionId): Promise<{ unit: number
   return (async () => {
     const stage = await choose('Choose a stage', STAGES.filter((s) => stageOpen(save, s.n)).map((s) => [`${s.n}. ${s.name}`, s]));
     await choose(stage.name, [[`${stage.briefing}  ▶`, true]]);
+    const area = await choose('Choose a map', stageMaps(stage.n).map((m) => [m.name, m]));
     const owned = unitsOf(faction).filter((u) => unitState(save, faction, u) === 'owned');
     const unit = await choose('Choose your unit', owned.map((u) => [u.name, u.slot]));
     const difficulty = await choose('Difficulty', (Object.keys(DIFFICULTIES) as Difficulty[]).map((d) => [d[0]!.toUpperCase() + d.slice(1), d]));
     menu.hidden = true;
-    return { unit, difficulty, stage };
+    return { unit, difficulty, stage, area };
   })();
 }

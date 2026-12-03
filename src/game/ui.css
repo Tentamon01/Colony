@@ -86,3 +86,13 @@ button:active:not(:disabled) { box-shadow: inset 2px 2px 4px #000c; }
 #menu .swatches button { height: 56px; border: 2px solid #0008; }
 #menu .swatches button:hover { border-color: #fff; }
 #menu input[type='color'] { width: 56px; height: 36px; padding: 2px; }
+
+/* Level-up picks: cards like the build panel's. */
+.choices { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 8px; }
+#overlay .choice { position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; width: 150px; min-width: 0; min-height: 164px; padding: 22px 8px 10px; background: radial-gradient(circle at 50% 30%, #46525c, #1b1f23 75%); line-height: 1.25; }
+#overlay .choice:hover { border-color: var(--accent); box-shadow: 0 0 10px #f0a83088; }
+.choice .icon { width: 56px; height: 56px; fill: none; stroke: var(--accent); stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; filter: drop-shadow(0 2px 2px #000); }
+.choice.passive .icon { stroke: #7fd6e0; }
+.choice.heal .icon { stroke: #8fe08a; }
+.choice span { font-size: 10px; color: var(--muted); text-transform: none; }
+.choice small { position: absolute; top: 4px; right: 6px; color: #ffd36a; }

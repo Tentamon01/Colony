@@ -3,10 +3,14 @@ import {
   box, hex, makeRandom, quatYaw, setInstance, sphere,
 } from '@engine/index';
 import type { InstancedMeshData, MeshData, Quat, Vec3 } from '@engine/index';
-import { harvester, selectionRing } from '../art/structures';
+import { selectionRing } from '../art/structures';
 import { factionBuilding, still } from '../art/buildings';
 import { plating, skin as skinned } from '../art/surface';
 import { announce } from '../announce';
+import { icon } from '../icons';
+import { CLIPS, frameAt } from '../art/clips';
+import type { Clip } from '../art/clips';
+import { puppet, wear } from '../puppet';
 import { weather } from '../art/weather';
 import { crystals, pebbles, rock, terrain } from '../art/terrain';
 import { Fog } from '../fog';
@@ -18,20 +22,20 @@ import { canBuild, isUnlocked, recordRun } from '../progression';
 import type { Save } from '../progression';
 import { writeSave } from '../storage';
 import { awayRaid } from './awayRaid';
-import { enemyModel, playerModel } from './models';
+import { droneModel, enemyModel, oreHauler, unitModel } from '../art/units';
 import { ARMIES, enemyFaction } from './stages';
 import type { Stage } from './stages';
+import type { BigMap } from '../maps';
 import { BUILDS, EVENTS, PASSIVES, RUN_SECONDS, Sim, TIERS, UNIT_STATS, WEAPONS, experienceNeeded } from './sim';
 import type { BuildId, Choice, Difficulty } from './sim';
 
-const HALF = 40;
 const OFFSET: Vec3 = [30, 34, 30];
 
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const el = (id: string) => document.querySelector<HTMLElement>(id)!;
 
 export class RunScene extends Scene {
-  constructor(private readonly profile: Profile, private readonly save: Save, private readonly slot: number, private readonly difficulty: Difficulty, private readonly stage: Stage) { super(); }
+  constructor(private readonly profile: Profile, private readonly save: Save, private readonly slot: number, private readonly difficulty: Difficulty, private readonly stage: Stage, private readonly area: BigMap) { super(); }
 
   protected onEnter(): void {
     const r = this.engine.renderer;
@@ -56,33 +60,43 @@ export class RunScene extends Scene {
       return m;
     };
 
-    place(terrain(HALF, map), [0, 0, 0]);
-    place(pebbles(HALF, map), [0, 0, 0]);
-    const random = makeRandom(map.seed + 500);
-    const obstacles: Circle[] = [];
-    for (let i = 0; i < map.rocks; i++) {
-      const x = (random() - 0.5) * (HALF * 2 - 3), z = (random() - 0.5) * (HALF * 2 - 3);
-      if (Math.hypot(x, z) < 8) continue;
-      const size = 0.5 + random() * 1.1;
-      place(rock(size * 0.8, map.seed + 300 + i, map), [x, 0, z], random() * 6);
-      obstacles.push({ x, z, r: size * 0.7 });
+    const area = this.area, HALF = area.half;
+    place(terrain(HALF, map, 1), [0, 0, 0]);
+    place(pebbles(HALF, map, 5000), [0, 0, 0]);
+    const random = makeRandom(area.seed);
+    // A handful of rock shapes, each drawn many times over.
+    const shapes = [0, 1, 2, 3, 4, 5].map((i) => {
+      const m = many(rock(1, map.seed + 300 + i, map), area.rocks.length);
+      m.castShadow = m.receiveShadow = true;
+      return m;
+    });
+    for (const [i, s] of area.rocks.entries()) {
+      const m = shapes[i % shapes.length]!;
+      setInstance(m, m.count, [s.x, 0, s.z], quatYaw(random() * 6), [s.r, Math.min(s.r, 1.4), s.r]);
     }
+    const obstacles: Circle[] = area.rocks.map((s) => ({ x: s.x, z: s.z, r: s.r * 0.9 }));
 
-    const sim = new Sim({ seed: Date.now(), half: HALF, obstacles, slot: this.slot, difficulty: this.difficulty, stageHealth: this.stage.health, bonus: perks(this.save.base?.buildings ?? []), unlocked: (u) => isUnlocked(this.save, u) });
-    const player = place(weather(playerModel(UNIT_STATS[this.slot]!.vehicle, faction.accent), 3, 0.7), [0, 0, 0]);
+    const sim = new Sim({ seed: Date.now(), half: HALF, obstacles, ore: area.ore, slot: this.slot, difficulty: this.difficulty, stageHealth: this.stage.health, bonus: perks(this.save.base?.buildings ?? []), unlocked: (u) => isUnlocked(this.save, u) });
+    const unitSkin = r.createMaterial({ vertexColors: true, flatShading: true, map: plating(7), bumpScale: 0.015, roughness: 0.7, metalness: 0.2 });
+    const poses = puppet(r, (pose) => skinned(weather(unitModel(faction.id, this.slot, faction.accent, pose), 3, 0.4)));
+    const player = place(skinned(weather(unitModel(faction.id, this.slot, faction.accent), 3, 0.4)), [0, 0, 0]);
+    this.world.get(player, MeshRenderer)!.material = unitSkin;
     const aura = place(selectionRing(faction.accent, 1), [0, 0.15, 0]);
 
-    const enemies = TIERS.map((_, tier) => many(enemyModel(tier, army.color), 450));
+    // One batch for each pose of each tier.
+    const batches = (tier: number, clip: Clip, capacity: number) => Array.from({ length: CLIPS[clip].frames }, (_, i) => many(enemyModel(tier, army.color, { clip, t: i / CLIPS[clip].frames }), capacity));
+    const enemies = TIERS.map((_, tier) => ({ walk: batches(tier, 'walk', 450), attack: batches(tier, 'attack', 200), death: batches(tier, 'death', 120) }));
+    let fell = 0;
     const ore = many(box(0.18, 0.18, 0.18, hex(0x6ff0e0)), 460, glow);
     const coins = many(box(0.3, 0.3, 0.3, hex(0xffd24a)), 120, glow);
     const supply = many(box(0.8, 0.8, 0.8, hex(0xffffff)), 8, glow);
     const shots = many(sphere(0.14, 6, 4, hex(0xfff2b0)), 400, glow);
     const bombs = many(sphere(0.25, 8, 6, hex(0xff5a3c)), 80, glow);
-    const drones = many(sphere(0.22, 8, 6, hex(0x9af0e0)), 8, glow);
+    const drones = [0, 0.8].map((spin) => many(droneModel(faction.accent, spin), 8));
     const lines = many(box(1, 0.1, 0.14, hex(0xcfe8ff)), 80, glow);
     const bursts = many(selectionRing(0xffb04a, 1), 80, glow);
     const crates = many(box(0.6, 0.6, 0.6, hex(0x8fe08a)), 24, glow);
-    const fields = many(crystals(map.seed), 3);
+    const fields = many(crystals(map.seed), area.ore.length);
     const plated = r.createMaterial({ vertexColors: true, flatShading: true, map: plating(), bumpScale: 0.03, roughness: 0.75, metalness: 0.15 });
     const built = (kind: 'refinery' | 'gunPost', seed: number, capacity: number) => {
       const m = many(skinned(weather(still(factionBuilding(faction.id, faction.accent, kind)), seed, 0.45)), capacity, plated);
@@ -91,7 +105,7 @@ export class RunScene extends Scene {
     };
     const mills = built('refinery', 4, 2);
     const guards = built('gunPost', 5, 4);
-    const trucks = many(harvester(faction.accent), 2);
+    const trucks = Array.from({ length: CLIPS.walk.frames }, (_, i) => many(oreHauler(faction.accent, { clip: 'walk', t: i / CLIPS.walk.frames }), 2));
 
     this.world.add(this.world.create(), LightSource).desc = { kind: 'hemisphere', sky: hex(0xbfd0ff), ground: hex(0x40281c), intensity: 0.6 };
     const sun = this.world.create();
@@ -121,10 +135,24 @@ export class RunScene extends Scene {
         }));
       overlay.hidden = false;
     };
-    const describe = (c: Choice) => {
-      if (c.type === 'heal') return 'Repair: full health';
-      if (c.type === 'weapon') { const w = sim.weapons.get(c.id); return `${WEAPONS[c.id].name} ${w ? `level ${w.level + 1}` : '(new)'}`; }
-      return `${PASSIVES[c.id]} ${sim.passives.get(c.id) ? `(level ${sim.passives.get(c.id)! + 1})` : ''}`;
+    /** The level-up pick, as a row of icon cards. */
+    const levelUp = (choices: Choice[]) => {
+      dialog(`Level ${sim.level}`, ['Pick one.'], []);
+      const row = Object.assign(document.createElement('div'), { className: 'choices' });
+      row.append(...choices.map((c) => {
+        const id = c.type === 'heal' ? 'heal' : c.id;
+        const owned = c.type === 'weapon' ? sim.weapons.get(c.id)?.level : c.type === 'passive' ? sim.passives.get(c.id) : undefined;
+        const name = c.type === 'heal' ? 'Repair' : c.type === 'weapon' ? WEAPONS[c.id].name : c.id[0]!.toUpperCase() + c.id.slice(1);
+        const detail = c.type === 'heal' ? 'Full health' : c.type === 'passive' ? PASSIVES[c.id] : 'Weapon';
+        const b = Object.assign(document.createElement('button'), { type: 'button', className: `choice ${c.type}` });
+        b.append(icon(id),
+          Object.assign(document.createElement('strong'), { textContent: name }),
+          Object.assign(document.createElement('span'), { textContent: detail }),
+          Object.assign(document.createElement('small'), { textContent: c.type === 'heal' ? '' : owned ? `LV ${owned + 1}` : 'NEW' }));
+        b.addEventListener('click', () => { sim.choose(c); overlay.hidden = true; });
+        return b;
+      }));
+      overlay.append(row);
     };
     const finish = () => {
       if (finished) return;
@@ -138,7 +166,7 @@ export class RunScene extends Scene {
       writeSave(this.save);
       void announce(done.length ? 'goal-complete' : sim.over === 'won' ? 'run-won' : 'run-lost');
       dialog(sim.over === 'won' ? 'You survived' : 'Run over', [
-        `${this.stage.name} · against ${army.name}`,
+        `${this.stage.name}, ${area.name} · against ${army.name}`,
         `Time ${clock(sim.time)} · level ${sim.level} · kills ${sim.kills}`,
         `Earned ${this.save.credits - before} credits (now ${this.save.credits})`,
         ...done.map((g) => `Goal done: ${g.hint}`),
@@ -188,15 +216,19 @@ export class RunScene extends Scene {
       update: () => {
         if (!finished && input.wasPressed('Escape') && !sim.choices) { if (paused) resume(); else pause(); }
         if (!finished && !paused && !sim.choices && input.wasPressed('KeyB')) buildMenu();
-        if (sim.over) finish();
-        else if (sim.choices && overlay.hidden) {
-          dialog(`Level ${sim.level}`, ['Pick one.'], sim.choices.map((c) => [describe(c), () => { sim.choose(c); overlay.hidden = true; }]));
-        }
+        if (sim.over === 'lost' && !fell) fell = performance.now();
+        // Let the fall play out before the score comes up.
+        if (sim.over && (sim.over === 'won' || performance.now() - fell > 1200)) finish();
+        else if (sim.choices && overlay.hidden) levelUp(sim.choices);
 
         const p = sim.player;
         fog.reveal(p.x, p.z, 13);
         paintFog();
         const t = this.world.get(player, Transform)!;
+        const moved = Math.hypot(p.x - t.position[0], p.z - t.position[2]) > 0.001;
+        const shooting = sim.enemies.some((e) => Math.hypot(e.x - p.x, e.z - p.z) < 7);
+        if (fell) wear(this.world, player, poses, 'death', (performance.now() - fell) / 1000);
+        else wear(this.world, player, poses, moved ? (shooting ? 'walkAttack' : 'walk') : shooting ? 'attack' : 'idle', performance.now() / 1000);
         t.position = [p.x, 0, p.z]; t.rotation = quatYaw(p.facing); t.teleported = true;
         const a = this.world.get(aura, Transform)!;
         this.world.get(aura, MeshRenderer)!.visible = sim.weapons.has('aura');
@@ -205,15 +237,26 @@ export class RunScene extends Scene {
         camera.state.position = [p.x + OFFSET[0], OFFSET[1], p.z + OFFSET[2]];
         sunAt.position = [p.x, 0, p.z]; sunAt.teleported = true;
 
-        enemies.forEach((m, tier) => draw(m, () => {
-          for (const e of sim.enemies) if (e.tier === tier) put(m, [e.x, 0, e.z], quatYaw(Math.atan2(-(p.z - e.z), p.x - e.x)), [e.radius, e.radius, e.radius]);
-        }));
+        const face = (e: { x: number; z: number }) => quatYaw(Math.atan2(-(p.z - e.z), p.x - e.x));
+        enemies.forEach((set, tier) => {
+          for (const m of [...set.walk, ...set.attack, ...set.death]) { m.count = 0; m.dirty = true; }
+          for (const e of sim.enemies) {
+            if (e.tier !== tier) continue;
+            const clip = Math.hypot(p.x - e.x, p.z - e.z) <= e.radius + 0.5 ? 'attack' : 'walk';
+            // Out of step with one another.
+            put(set[clip][frameAt(clip, sim.time + e.speed * 7 + e.damage + (e.health % 1))]!, [e.x, 0, e.z], face(e), [e.radius, e.radius, e.radius]);
+          }
+          for (const d of sim.deaths) if (d.tier === tier && sim.time - d.at < 0.7) put(set.death[frameAt('death', sim.time - d.at)]!, [d.x, 0, d.z], face(d), [d.radius, d.radius, d.radius]);
+        });
         for (const [m, kind, y] of [[ore, 'ore', 0.2], [coins, 'credits', 0.3], [supply, 'supply', 0.5]] as const) {
           draw(m, () => { for (const it of sim.pickups) if (it.kind === kind) put(m, [it.x, y, it.z], quatYaw(sim.time * 2)); });
         }
         draw(shots, () => { for (const s of sim.shots) put(shots, [s.x, 0.8, s.z]); });
         draw(bombs, () => { for (const b of sim.bombs) put(bombs, [b.x, 0.25, b.z]); });
-        draw(drones, () => { for (let i = 0; i < sim.droneCount; i++) { const d = sim.drone(i); put(drones, [d.x, 0.9, d.z]); } });
+        drones.forEach((m, blade) => draw(m, () => {
+          if (Math.floor(sim.time * 20) % 2 !== blade) return;
+          for (let i = 0; i < sim.droneCount; i++) { const d = sim.drone(i); put(m, [d.x, 1.1 + Math.sin(sim.time * 6 + i) * 0.08, d.z], quatYaw(sim.time * 5 + i)); }
+        }));
         draw(lines, () => {
           for (const f of sim.flashes) if (!f.radius) {
             const dx = f.tx - f.x, dz = f.tz - f.z;
@@ -226,7 +269,8 @@ export class RunScene extends Scene {
         draw(fields, () => { for (const o of sim.oreFields) put(fields, [o.x, 0, o.z]); });
         draw(mills, () => { for (const s of sim.structures) if (s.kind === 'refinery') put(mills, [s.x, 0, s.z], undefined, [0.7, 0.7, 0.7]); });
         draw(guards, () => { for (const s of sim.structures) if (s.kind === 'defence') put(guards, [s.x, 0, s.z]); });
-        draw(trucks, () => { for (const s of sim.structures) if (s.truck) put(trucks, [s.truck.x, 0, s.truck.z]); });
+        for (const m of trucks) { m.count = 0; m.dirty = true; }
+        draw(trucks[frameAt('walk', sim.time)]!, () => { for (const s of sim.structures) if (s.truck) put(trucks[frameAt('walk', sim.time)]!, [s.truck.x, 0, s.truck.z]); });
         // Name each boss as it arrives.
         const boss = sim.enemies.find((e) => e.rank === 'midBoss' || e.rank === 'finalBoss');
         const rank = boss ? (boss.rank === 'midBoss' ? 1 : 2) : 0;

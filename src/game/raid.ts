@@ -5,7 +5,7 @@ import type { Base, Building } from './base';
 const RAIDER = { health: 40, speed: 2, damage: 3 };
 const PLUNDER = 0.1;
 
-export interface Raider { x: number; z: number; health: number }
+export interface Raider { x: number; z: number; health: number; attacking?: boolean }
 export interface Bolt { x: number; z: number; tx: number; tz: number }
 
 export class Raids {
@@ -64,6 +64,7 @@ export class Raids {
       let target: Building | null = null, best = Math.hypot(base.hq.x - r.x, base.hq.z - r.z) - 2.6;
       for (const b of base.buildings) { const d = Math.hypot(b.x - r.x, b.z - r.z) - b.area.r; if (d < best) { target = b; best = d; } }
       const goal = target ?? base.hq;
+      r.attacking = best <= 0.4;
       if (best > 0.4) {
         const d = Math.hypot(goal.x - r.x, goal.z - r.z) || 1;
         r.x += ((goal.x - r.x) / d) * RAIDER.speed * dt; r.z += ((goal.z - r.z) / d) * RAIDER.speed * dt;

@@ -90,6 +90,8 @@ export interface Renderer {
   createMaterial(desc: MaterialDesc): Handle;
   updateMaterial(material: Handle, desc: MaterialDesc): void;
   createObject(o: { geometry: Handle; material: Handle; castShadow?: boolean; receiveShadow?: boolean }): Handle;
+  /** Gives an object another shape (a pose of an animation). */
+  setGeometry(object: Handle, geometry: Handle): void;
   /** Many copies of one geometry drawn in a single call (a forest, a crowd, a wall of bricks). Up to `capacity` copies. */
   createInstanced(o: { geometry: Handle; material: Handle; capacity: number; castShadow?: boolean; receiveShadow?: boolean }): Handle;
   /** Places the copies: 16 numbers each (a column-major matrix, see `composeMatrix`), `count` of them. */

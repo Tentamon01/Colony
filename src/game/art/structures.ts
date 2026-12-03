@@ -4,34 +4,6 @@ import { ball, block, drum, pipe } from './shapes';
 
 const HULL = 0xd9d3c3, PANEL = 0xb4ae9f, DARK = 0x30343c, STEEL = 0x6f7885, GLASS = 0x3f8fa3;
 
-/** The command vehicle, front towards +x. */
-export function commandVehicle(ACCENT: number): MeshData {
-  const p: MeshData[] = [
-    block(STEEL, 2.3, 0.22, 1.1, 0, 0.45, 0),
-    block(HULL, 1.5, 0.62, 1.3, -0.3, 0.88, 0),
-    block(ACCENT, 1.52, 0.1, 1.32, -0.3, 0.72, 0),
-    block(PANEL, 1.3, 0.1, 1.1, -0.35, 1.24, 0),
-    block(HULL, 0.66, 0.7, 1.2, 0.8, 0.92, 0),
-    block(GLASS, 0.06, 0.3, 1.04, 1.14, 1.04, 0),
-    block(PANEL, 0.5, 0.1, 1.06, 0.76, 1.32, 0),
-    block(DARK, 0.18, 0.22, 1.3, 1.2, 0.52, 0),
-    drum(DARK, 0.07, 0.05, 0.8, -0.85, 1.28, -0.4, 6),
-    ball(0xff5a3c, 0.07, -0.85, 2.1, -0.4, 6, 4),
-    drum(STEEL, 0.1, 0.1, 0.2, -0.3, 1.28, 0.2, 8),
-    drum(HULL, 0.08, 0.4, 0.16, -0.3, 1.46, 0.2),
-    pipe(ACCENT, 0.16, 0.9, 'x', -0.4, 1.4, -0.3),
-  ];
-  for (const side of [-1, 1]) {
-    for (const x of [-0.82, 0, 0.82]) {
-      p.push(pipe(DARK, 0.33, 0.3, 'z', x, 0.33, side * 0.74, 14), pipe(PANEL, 0.15, 0.34, 'z', x, 0.33, side * 0.74, 8));
-      p.push(block(STEEL, 0.6, 0.07, 0.36, x, 0.7, side * 0.74));
-    }
-    for (const x of [-0.75, -0.3, 0.15]) p.push(block(DARK, 0.3, 0.2, 0.04, x, 0.96, side * 0.66));
-    p.push(block(GLASS, 0.34, 0.26, 0.04, 0.84, 1.04, side * 0.61), block(0xfff2b0, 0.05, 0.1, 0.18, 1.3, 0.55, side * 0.45));
-  }
-  return merge(p);
-}
-
 /** The headquarters: a dome on a ringed base, with airlock, wings, tanks, mast and dish. Fits a circle of radius 2.6. */
 export function headquarters(ACCENT: number): MeshData {
   const p: MeshData[] = [
@@ -141,16 +113,6 @@ export function hall(ACCENT: number, sign: number, height: number): MeshData {
 export function barracks(ACCENT: number): MeshData {
   return merge([drum(DARK, 1.45, 1.4, 0.14, 0, 0, 0, 20), block(PANEL, 2, 0.7, 1.2, 0, 0.49, 0), block(HULL, 1.9, 0.25, 0.9, 0, 0.95, 0), block(ACCENT, 2.04, 0.1, 1.24, 0, 0.75, 0),
     block(DARK, 0.45, 0.55, 0.05, 0, 0.42, 0.61), drum(STEEL, 0.05, 0.05, 1.3, -0.9, 0.8, -0.5, 6), block(ACCENT, 0.5, 0.3, 0.04, -0.65, 1.9, -0.5)]);
-}
-
-export function raider(color: number): MeshData {
-  return merge([block(color, 0.7, 0.4, 0.5, 0, 0.5, 0), ball(0xffd24a, 0.14, 0.35, 0.62, 0), block(DARK, 0.15, 0.35, 0.6, -0.2, 0.17, 0), block(DARK, 0.15, 0.35, 0.6, 0.2, 0.17, 0)]);
-}
-
-export function harvester(ACCENT: number): MeshData {
-  const p = [block(DARK, 1, 0.2, 0.7, 0, 0.25, 0), block(ACCENT, 0.55, 0.35, 0.66, -0.18, 0.52, 0), block(HULL, 0.36, 0.45, 0.6, 0.35, 0.57, 0), block(GLASS, 0.04, 0.16, 0.5, 0.54, 0.65, 0)];
-  for (const x of [-0.32, 0.32]) for (const z of [-0.4, 0.4]) p.push(pipe(DARK, 0.2, 0.18, 'z', x, 0.2, z, 10));
-  return merge(p);
 }
 
 /** Scrap, broken plates and a scorched patch lying round a building of this radius. */

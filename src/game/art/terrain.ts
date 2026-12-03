@@ -10,12 +10,12 @@ const CELL = 0.4;
 const BORDER = 20;
 
 /** The ground: dust of several shades, craters, and ridges beyond the edge of the map. The playable part stays nearly flat. */
-export function terrain(half: number, shades: Shades): MeshData {
+export function terrain(half: number, shades: Shades, cell = CELL): MeshData {
   const noise = makeNoise(shades.seed);
   const random = makeRandom(shades.seed + 1);
-  const craters = Array.from({ length: 26 }, () => ({ x: (random() - 0.5) * half * 2, z: (random() - 0.5) * half * 2, r: 0.8 + random() * 2.4 }));
+  const craters = Array.from({ length: Math.round(26 * Math.max(1, (half / 40) ** 2)) }, () => ({ x: (random() - 0.5) * half * 2, z: (random() - 0.5) * half * 2, r: 0.8 + random() * 2.4 }));
   const size = (half + BORDER) * 2;
-  const cells = Math.round(size / CELL);
+  const cells = Math.round(size / cell);
   const at = (v: number) => v - half - BORDER;
   /** -1 in the bowl of a crater, +1 on its rim. */
   const crater = (x: number, z: number) => {
@@ -77,10 +77,10 @@ export function rock(r: number, seed: number, shades: Shades): MeshData {
 }
 
 /** Small stones scattered over the whole map, as one mesh. They do not block the way. */
-export function pebbles(half: number, shades: Shades): MeshData {
+export function pebbles(half: number, shades: Shades, count = 900): MeshData {
   const random = makeRandom(31);
   const stone = sphere(1, 5, 3, shade(shades.low, 0.82));
-  return merge(Array.from({ length: 900 }, () => {
+  return merge(Array.from({ length: count }, () => {
     const s = 0.04 + random() ** 3 * 0.16;
     return translate(rotateY(scaleMesh(stone, s, s * 0.6, s), random() * 6), (random() - 0.5) * half * 2, 0, (random() - 0.5) * half * 2);
   }));

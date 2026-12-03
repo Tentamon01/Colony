@@ -102,7 +102,7 @@ export interface Bomb extends Point { fuse: number; damage: number; blast: numbe
 export interface Flash { x: number; z: number; tx: number; tz: number; radius: number; life: number }
 export type Choice = { type: 'weapon'; id: WeaponId } | { type: 'passive'; id: PassiveId } | { type: 'heal' };
 
-export interface RunOptions { seed: number; half: number; obstacles: Circle[]; slot: number; difficulty: Difficulty; stageHealth?: number; bonus?: Partial<Record<Perk, number>>; unlocked: (unlock: string) => boolean }
+export interface RunOptions { seed: number; half: number; obstacles: Circle[]; slot: number; difficulty: Difficulty; stageHealth?: number; bonus?: Partial<Record<Perk, number>>; ore?: Point[]; unlocked: (unlock: string) => boolean }
 
 export class Sim {
   time = 0;
@@ -121,6 +121,8 @@ export class Sim {
   readonly shots: Shot[] = [];
   readonly bombs: Bomb[] = [];
   flashes: Flash[] = [];
+  /** The newly destroyed, kept a moment so that they can be seen to fall. */
+  readonly deaths: { x: number; z: number; tier: number; radius: number; at: number }[] = [];
   /** Waiting for the player to pick one; the run stands still. */
   choices: Choice[] | null = null;
   over: 'won' | 'lost' | null = null;
@@ -143,13 +145,25 @@ export class Sim {
   private secretSpawned = false;
   private finalSpawned = false;
   private state: number;
+  /** The obstacles by square of ground, so that each mover looks only at the ones near it. */
+  private readonly near8 = new Map<number, Circle[]>();
 
   constructor(readonly options: RunOptions) {
     this.state = options.seed >>> 0 || 1;
     this.health = this.maxHealth;
     this.eventWait = 180 + this.random() * 120;
+    for (const o of options.obstacles) {
+      for (let x = Math.floor((o.x - o.r - 3) / 8); x <= Math.floor((o.x + o.r + 3) / 8); x++) {
+        for (let z = Math.floor((o.z - o.r - 3) / 8); z <= Math.floor((o.z + o.r + 3) / 8); z++) {
+          const key = x * 1000 + z, list = this.near8.get(key);
+          if (list) list.push(o); else this.near8.set(key, [o]);
+        }
+      }
+    }
+    // A map brings its own ore; without one, three fields lie round the start.
+    for (const o of options.ore ?? []) this.oreFields.push({ x: o.x, z: o.z, found: false });
     const turn = this.random() * 6.3;
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < (options.ore ? 0 : 3); i++) {
       const a = turn + (i * Math.PI * 2) / 3, d = 12 + this.random() * 10;
       this.oreFields.push({ x: Math.cos(a) * d, z: Math.sin(a) * d, found: false });
     }
@@ -204,7 +218,7 @@ export class Sim {
   }
 
   private pushOut(p: Point, radius: number): void {
-    for (const o of this.options.obstacles) {
+    for (const o of this.near8.get(Math.floor(p.x / 8) * 1000 + Math.floor(p.z / 8)) ?? []) {
       const dx = p.x - o.x, dz = p.z - o.z, min = o.r + radius;
       const d2 = dx * dx + dz * dz;
       if (d2 >= min * min || d2 === 0) continue;
@@ -397,6 +411,8 @@ export class Sim {
   private kill(i: number): void {
     const e = this.enemies[i]!;
     this.enemies.splice(i, 1);
+    this.deaths.push({ x: e.x, z: e.z, tier: e.tier, radius: e.radius, at: this.time });
+    while (this.deaths.length && (this.deaths.length > 120 || this.time - this.deaths[0]!.at > 0.7)) this.deaths.shift();
     this.kills++;
     this.drop('ore', e.x, e.z, 1 + Math.floor(e.tier / 2));
     if (this.random() < 0.02 * (1 + 0.1 * this.bonus('luck'))) this.drop('credits', e.x + 0.4, e.z, 5);

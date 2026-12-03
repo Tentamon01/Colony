@@ -43,6 +43,7 @@ export class RenderSystem implements System {
         if (!m.geometry || !m.material) return;
         m.handle = r.createObject({ geometry: m.geometry, material: m.material, castShadow: m.castShadow, receiveShadow: m.receiveShadow });
       }
+      r.setGeometry(m.handle, m.geometry);
       r.setVisible(m.handle, m.visible);
       if (!m.visible) return;
       if (t.teleported) r.setTransform(m.handle, t.position, t.rotation, t.scale);

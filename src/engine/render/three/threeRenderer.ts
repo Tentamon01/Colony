@@ -107,6 +107,11 @@ export class ThreeRenderer implements Renderer {
     const h = this.newHandle(); this.objects.set(h, mesh); this.scene.add(mesh); return h;
   }
 
+  setGeometry(handle: Handle, geometry: Handle): void {
+    const o = this.objects.get(handle) as THREE.Mesh | undefined, g = this.geometries.get(geometry);
+    if (o && g && o.geometry !== g) o.geometry = g;
+  }
+
   /**
    * r150 culls an instanced mesh by the bounding sphere of ONE copy of its geometry, at the origin, which is wrong for a forest. So each chunk gets a
    * geometry of its own that shares the buffers of the original (they are sent to the graphics card once) and has its own bounding sphere, set from the
