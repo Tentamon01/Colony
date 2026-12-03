@@ -51,6 +51,30 @@ export const PASSIVES = {
 } as const;
 export type PassiveId = keyof typeof PASSIVES;
 
+/** The passive each weapon needs, with level 8 and a supply drop, to evolve. Pairs are placeholders. */
+export const PARTNERS: Record<WeaponId, PassiveId> = {
+  gun: 'cooldown', cannon: 'blast', lightning: 'experience', missiles: 'speed', beam: 'pickup', aura: 'regen', drones: 'health', bombs: 'blast', rockets: 'cooldown',
+};
+
+export const EVENTS = {
+  airDrop: 'Enemy air drop!',
+  storm: 'Lightning storm',
+  reinforcements: 'Friendly reinforcements',
+  nuke: 'Nuclear warning: leave the marked ground!',
+  invulnerable: 'Invulnerable',
+  slow: 'Time slows',
+  oreBoom: 'Ore boom',
+  supply: 'Supply air drop',
+  swarm: 'Drone swarm',
+} as const;
+export type EventId = keyof typeof EVENTS;
+
+/** The mini build. Prices (in this run's credits) and strengths are placeholders; limits and the ore rules follow the design. */
+export const BUILDS = { refinery: { name: 'Mini refinery', cost: 40, limit: 2 }, defence: { name: 'Small defence', cost: 30, limit: 4 } } as const;
+export type BuildId = keyof typeof BUILDS;
+const ORE_REACH = 6;
+export interface Structure extends Point { kind: BuildId; health: number; wait: number; truck: Point & { toOre: boolean; mining: number; ore: Point } | null }
+
 export const experienceNeeded = (level: number): number => {
   const l = level - 1;
   return Math.round(5 + 4.5 * l + 0.3 * l * l);
@@ -70,7 +94,7 @@ export const TIERS = [
 
 export type Rank = 'normal' | 'midBoss' | 'finalBoss';
 export interface Enemy extends Point { tier: number; rank: Rank; health: number; speed: number; damage: number; radius: number; droneWait: number }
-export interface Pickup extends Point { kind: 'ore' | 'credits' | 'supply'; value: number }
+export interface Pickup extends Point { kind: 'ore' | 'credits' | 'supply' | 'heal' | 'magnet' | 'bomb'; value: number }
 export interface Shot extends Point { vx: number; vz: number; damage: number; blast: number; life: number; homing: boolean }
 export interface Bomb extends Point { fuse: number; damage: number; blast: number }
 /** Something to see for a moment: a bolt or beam from here to there, or a burst. */
@@ -99,6 +123,18 @@ export class Sim {
   /** Waiting for the player to pick one; the run stands still. */
   choices: Choice[] | null = null;
   over: 'won' | 'lost' | null = null;
+  readonly evolved = new Set<WeaponId>();
+  readonly structures: Structure[] = [];
+  readonly oreFields: (Point & { found: boolean })[] = [];
+  refineriesBuilt = 0;
+  /** The latest thing to announce, and how long it stays. */
+  notice = { text: '', left: 0 };
+  /** Marked ground that blows up when the time is out. */
+  nuke: (Point & { left: number }) | null = null;
+  effect: { id: EventId; left: number } | null = null;
+  private eventWait: number;
+  private strikeWait = 0;
+  private crateWait = 45;
   private spawnWait = 0;
   private horde = 0;
   private midSpawned = false;
@@ -108,6 +144,12 @@ export class Sim {
   constructor(readonly options: RunOptions) {
     this.state = options.seed >>> 0 || 1;
     this.health = this.maxHealth;
+    this.eventWait = 180 + this.random() * 120;
+    const turn = this.random() * 6.3;
+    for (let i = 0; i < 3; i++) {
+      const a = turn + (i * Math.PI * 2) / 3, d = 12 + this.random() * 10;
+      this.oreFields.push({ x: Math.cos(a) * d, z: Math.sin(a) * d, found: false });
+    }
   }
 
   private random(): number {
@@ -134,9 +176,12 @@ export class Sim {
   step(dt: number, move: Point): void {
     if (this.over || this.choices) return;
     this.time += dt;
+    this.notice.left -= dt;
+    this.events(dt);
+    this.work(dt);
     this.movePlayer(dt, move);
     this.spawn(dt);
-    this.moveEnemies(dt);
+    this.moveEnemies(this.effect?.id === 'slow' ? dt * 0.4 : dt);
     this.fire(dt);
     this.moveShots(dt);
     this.collect(dt);
@@ -216,7 +261,7 @@ export class Sim {
       } else hurt = Math.max(hurt, e.damage);
     }
     // Contact damage a second, from the hardest hitter touching, lowered by armour.
-    if (hurt) this.health -= Math.max(1, hurt - this.armour) * dt * 2;
+    if (hurt && this.effect?.id !== 'invulnerable') this.health -= Math.max(1, hurt - this.armour) * dt * 2;
   }
 
   private nearest(from: Point, range: number, skip?: Set<Enemy>): Enemy | null {
@@ -244,7 +289,8 @@ export class Sim {
     const blast = 1 + 0.12 * this.passive('blast');
     for (const [id, w] of this.weapons) {
       const def = WEAPONS[id], k = (w.level - 1) / 7;
-      const damage = (def.damage[0] + (def.damage[1] - def.damage[0]) * k) * (1 + 0.05 * this.passive('blast'));
+      const evolved = this.evolved.has(id);
+      const damage = (def.damage[0] + (def.damage[1] - def.damage[0]) * k) * (1 + 0.05 * this.passive('blast')) * (evolved ? 2 : 1);
       if (id === 'drones') {
         for (const e of this.enemies) {
           e.droneWait -= dt;
@@ -260,7 +306,7 @@ export class Sim {
       if (w.wait > 0) continue;
       const target = this.nearest(p, id === 'gun' ? 6.5 : 10);
       if (!target && id !== 'aura' && id !== 'bombs') continue;
-      w.wait = (def.cooldown[0] + (def.cooldown[1] - def.cooldown[0]) * k) * 0.94 ** this.passive('cooldown');
+      w.wait = (def.cooldown[0] + (def.cooldown[1] - def.cooldown[0]) * k) * 0.94 ** this.passive('cooldown') * (evolved ? 0.7 : 1);
       const spread = (n: number, each: (offset: number, i: number) => void) => { for (let i = 0; i < n; i++) each((i - (n - 1) / 2) * 0.16, i); };
       if (id === 'gun') spread(1 + (w.level >= 3 ? 1 : 0) + (w.level >= 6 ? 1 : 0), (o) => this.shoot(target!, o, damage, 0, 18, false));
       else if (id === 'cannon') spread(1 + (w.level >= 3 ? 1 : 0) + (w.level >= 6 ? 1 : 0), (o) => this.shoot(target!, o, damage, 0.55 * blast, 13, false));
@@ -355,8 +401,129 @@ export class Sim {
       if (d > 0.5) { it.x += ((p.x - it.x) / d) * 12 * dt; it.z += ((p.z - it.z) / d) * 12 * dt; continue; }
       if (it.kind === 'ore') this.experience += it.value * (1 + 0.1 * this.passive('experience'));
       else if (it.kind === 'credits') this.credits += it.value;
-      else { this.supplyDrops++; this.credits += it.value; this.health = this.maxHealth; }
+      else if (it.kind === 'supply') this.openSupply(it.value);
+      else if (it.kind === 'heal') this.health = Math.min(this.maxHealth, this.health + 40);
+      else if (it.kind === 'magnet') for (const o of this.pickups) { if (o.kind === 'ore') { this.experience += o.value * (1 + 0.1 * this.passive('experience')); o.value = 0; } }
+      else for (const e of this.enemies) { if (e.rank === 'normal' && Math.hypot(e.x - p.x, e.z - p.z) < 12) e.health = 0; }
       this.pickups.splice(i, 1);
+    }
+  }
+
+  private say(text: string): void { this.notice = { text, left: 4 }; }
+
+  private openSupply(credits: number): void {
+    this.supplyDrops++;
+    this.credits += credits;
+    this.health = this.maxHealth;
+    for (const [id, w] of this.weapons) {
+      if (w.level < 8 || this.evolved.has(id) || !this.passives.has(PARTNERS[id])) continue;
+      this.evolved.add(id);
+      this.say(`${WEAPONS[id].name} evolved!`);
+      return;
+    }
+    this.say('Supply drop');
+  }
+
+  private near(distance: number): Point {
+    const a = this.random() * Math.PI * 2, edge = this.options.half - 1;
+    const clip = (v: number) => Math.max(-edge, Math.min(edge, v));
+    return { x: clip(this.player.x + Math.cos(a) * distance), z: clip(this.player.z + Math.sin(a) * distance) };
+  }
+
+  startEvent(id: EventId): void {
+    this.say(EVENTS[id]);
+    const p = this.player;
+    if (id === 'storm' || id === 'reinforcements' || id === 'slow') this.effect = { id, left: 12 };
+    else if (id === 'invulnerable') this.effect = { id, left: 8 };
+    else if (id === 'nuke') this.nuke = { x: p.x, z: p.z, left: 5 };
+    else if (id === 'supply') this.drop('supply', this.near(7).x, this.near(7).z, 50);
+    else if (id === 'oreBoom') for (let i = 0; i < 60; i++) { const at = this.near(2 + this.random() * 6); this.drop('ore', at.x, at.z, 2); }
+    else for (let i = 0; i < (id === 'airDrop' ? 18 : 30) && this.enemies.length < ENEMY_CAP; i++) {
+      // An air drop lands close all round; a swarm comes as one fast pack.
+      if (id === 'airDrop') this.add(2, 'normal', (i / 18) * Math.PI * 2, 8);
+      else this.add(1, 'normal', this.random() * 0.5, 16 + this.random() * 4);
+    }
+  }
+
+  private events(dt: number): void {
+    this.eventWait -= dt;
+    if (this.eventWait <= 0) {
+      this.eventWait = 180 + this.random() * 120;
+      const ids = Object.keys(EVENTS) as EventId[];
+      this.startEvent(ids[Math.floor(this.random() * ids.length)]!);
+    }
+    this.crateWait -= dt;
+    if (this.crateWait <= 0) {
+      this.crateWait = 45;
+      const at = this.near(8);
+      const roll = this.random();
+      this.drop(roll < 0.4 ? 'heal' : roll < 0.6 ? 'magnet' : roll < 0.75 ? 'bomb' : 'supply', at.x, at.z, 20);
+    }
+    if (this.nuke) {
+      this.nuke.left -= dt;
+      if (this.nuke.left <= 0) {
+        const { x, z } = this.nuke;
+        this.burst(x, z, 6, 600);
+        if (Math.hypot(this.player.x - x, this.player.z - z) < 6 && this.effect?.id !== 'invulnerable') this.health -= 60;
+        this.nuke = null;
+      }
+    }
+    const effect = this.effect;
+    if (!effect) return;
+    effect.left -= dt;
+    this.strikeWait -= dt;
+    if (this.strikeWait <= 0 && (effect.id === 'storm' || effect.id === 'reinforcements')) {
+      this.strikeWait = effect.id === 'storm' ? 0.4 : 0.25;
+      if (effect.id === 'storm') { const at = this.near(this.random() * 9); this.burst(at.x, at.z, 1.5, 120); }
+      else { const e = this.nearest(this.player, 9); if (e) { e.health -= 30; this.flashes.push({ x: this.player.x + 2, z: this.player.z + 2, tx: e.x, tz: e.z, radius: 0, life: 0.1 }); } }
+    }
+    if (effect.left <= 0) this.effect = null;
+  }
+
+  /** Why this can't be built where the player stands, or null when it can. */
+  buildRefusal(kind: BuildId): string | null {
+    const b = BUILDS[kind], p = this.player;
+    if (this.structures.filter((s) => s.kind === kind).length >= b.limit) return `Limit of ${b.limit} reached.`;
+    if (this.credits < b.cost) return `Needs ${b.cost} run credits.`;
+    if (kind === 'refinery' && !this.oreFields.some((o) => o.found && Math.hypot(o.x - p.x, o.z - p.z) <= ORE_REACH)) return 'No discovered ore within reach.';
+    return null;
+  }
+
+  build(kind: BuildId): boolean {
+    if (this.buildRefusal(kind)) return false;
+    const p = this.player;
+    this.credits -= BUILDS[kind].cost;
+    let truck: Structure['truck'] = null;
+    if (kind === 'refinery') {
+      this.refineriesBuilt++;
+      const ore = this.oreFields.filter((o) => o.found).sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z))[0]!;
+      truck = { x: p.x, z: p.z, toOre: true, mining: 0, ore };
+    }
+    this.structures.push({ kind, x: p.x, z: p.z, health: 200, wait: 0, truck });
+    return true;
+  }
+
+  /** Discovery, and what the mini build does. */
+  private work(dt: number): void {
+    for (const o of this.oreFields) if (!o.found && Math.hypot(o.x - this.player.x, o.z - this.player.z) < 9) o.found = true;
+    for (let i = this.structures.length - 1; i >= 0; i--) {
+      const s = this.structures[i]!;
+      for (const e of this.enemies) if (Math.hypot(e.x - s.x, e.z - s.z) < e.radius + 0.9) s.health -= e.damage * dt;
+      if (s.health <= 0) { this.structures.splice(i, 1); continue; }
+      if (s.kind === 'defence') {
+        s.wait -= dt;
+        const e = s.wait <= 0 ? this.nearest(s, 5) : null;
+        if (e) { e.health -= 14; s.wait = 0.6; this.flashes.push({ x: s.x, z: s.z, tx: e.x, tz: e.z, radius: 0, life: 0.08 }); }
+        continue;
+      }
+      const t = s.truck!;
+      if (t.mining > 0) { t.mining -= dt; continue; }
+      const goal = t.toOre ? t.ore : s;
+      const d = Math.hypot(goal.x - t.x, goal.z - t.z);
+      if (d > 0.3) { t.x += ((goal.x - t.x) / d) * 1.3 * dt; t.z += ((goal.z - t.z) / d) * 1.3 * dt; continue; }
+      if (t.toOre) t.mining = 4;
+      else { this.credits += 60; this.experience += 4; }
+      t.toOre = !t.toOre;
     }
   }
 

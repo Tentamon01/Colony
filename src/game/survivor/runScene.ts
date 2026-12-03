@@ -3,16 +3,16 @@ import {
   box, hex, makeRandom, quatYaw, setInstance, sphere,
 } from '@engine/index';
 import type { InstancedMeshData, MeshData, Quat, Vec3 } from '@engine/index';
-import { selectionRing } from '../art/structures';
-import { pebbles, rock, terrain } from '../art/terrain';
+import { gunPost, harvester, refinery, selectionRing } from '../art/structures';
+import { crystals, pebbles, rock, terrain } from '../art/terrain';
 import type { Circle } from '../ground';
 import type { Profile } from '../profile';
 import { canBuild, isUnlocked, recordRun } from '../progression';
 import type { Save } from '../progression';
 import { writeSave } from '../storage';
 import { enemyModel, playerModel } from './models';
-import { PASSIVES, RUN_SECONDS, Sim, TIERS, UNIT_STATS, WEAPONS, experienceNeeded } from './sim';
-import type { Choice, Difficulty } from './sim';
+import { BUILDS, PASSIVES, RUN_SECONDS, Sim, TIERS, UNIT_STATS, WEAPONS, experienceNeeded } from './sim';
+import type { BuildId, Choice, Difficulty } from './sim';
 
 const HALF = 40;
 const OFFSET: Vec3 = [30, 34, 30];
@@ -69,6 +69,11 @@ export class RunScene extends Scene {
     const drones = many(sphere(0.22, 8, 6, hex(0x9af0e0)), 8, glow);
     const lines = many(box(1, 0.1, 0.14, hex(0xcfe8ff)), 80, glow);
     const bursts = many(selectionRing(0xffb04a, 1), 80, glow);
+    const crates = many(box(0.6, 0.6, 0.6, hex(0x8fe08a)), 24, glow);
+    const fields = many(crystals(map.seed), 3);
+    const mills = many(refinery(faction.accent), 2);
+    const guards = many(gunPost(faction.accent), 4);
+    const trucks = many(harvester(faction.accent), 2);
 
     this.world.add(this.world.create(), LightSource).desc = { kind: 'hemisphere', sky: hex(0xbfd0ff), ground: hex(0x40281c), intensity: 0.6 };
     const sun = this.world.create();
@@ -108,7 +113,7 @@ export class RunScene extends Scene {
       const before = this.save.credits;
       const done = recordRun(this.save, {
         seconds: sim.time, level: sim.level, kills: sim.kills, won: sim.over === 'won', hard: this.difficulty === 'hard',
-        supplyDrops: sim.supplyDrops, midBosses: sim.midBosses, refineries: 0, credits: sim.payout,
+        supplyDrops: sim.supplyDrops, midBosses: sim.midBosses, refineries: sim.refineriesBuilt, credits: sim.payout,
       });
       writeSave(this.save);
       dialog(sim.over === 'won' ? 'You survived' : 'Run over', [
@@ -119,6 +124,16 @@ export class RunScene extends Scene {
       ], [['Back to menu', () => location.reload()]]);
     };
     const resume = () => { paused = false; overlay.hidden = true; };
+    const buildMenu = () => {
+      paused = true;
+      dialog(`Build here · ${sim.credits} run credits`, [], [
+        ...(Object.keys(BUILDS) as BuildId[]).map((id): [string, () => void] => {
+          const why = sim.buildRefusal(id);
+          return [`${BUILDS[id].name} (${BUILDS[id].cost})${why ? ` · ${why}` : ''}`, () => { if (sim.build(id)) resume(); }];
+        }),
+        ['Cancel', resume],
+      ]);
+    };
     const pause = () => { paused = true; dialog('Paused', [], [['Resume', resume], ['End run', () => { overlay.hidden = true; finish(); }]]); };
 
     /** The way the player wants to go, on the ground. Screen right is (1, 0, -1), screen up is (-1, 0, -1). */
@@ -146,6 +161,7 @@ export class RunScene extends Scene {
       },
       update: () => {
         if (!finished && input.wasPressed('Escape') && !sim.choices) { if (paused) resume(); else pause(); }
+        if (!finished && !paused && !sim.choices && input.wasPressed('KeyB')) buildMenu();
         if (sim.over) finish();
         else if (sim.choices && overlay.hidden) {
           dialog(`Level ${sim.level}`, ['Pick one.'], sim.choices.map((c) => [describe(c), () => { sim.choose(c); overlay.hidden = true; }]));
@@ -176,12 +192,19 @@ export class RunScene extends Scene {
             put(lines, [f.x + dx / 2, 0.8, f.z + dz / 2], quatYaw(Math.atan2(-dz, dx)), [Math.hypot(dx, dz), 1, 1]);
           }
         });
-        draw(bursts, () => { for (const f of sim.flashes) if (f.radius) put(bursts, [f.x, 0.4, f.z], undefined, [f.radius, 4, f.radius]); });
+        draw(bursts, () => { for (const f of sim.flashes) if (f.radius) put(bursts, [f.x, 0.4, f.z], undefined, [f.radius, 4, f.radius]); if (sim.nuke) put(bursts, [sim.nuke.x, 0.3, sim.nuke.z], undefined, [6, 2, 6]); });
+
+        draw(crates, () => { for (const it of sim.pickups) if (it.kind === 'heal' || it.kind === 'magnet' || it.kind === 'bomb') put(crates, [it.x, 0.4, it.z], quatYaw(sim.time)); });
+        draw(fields, () => { for (const o of sim.oreFields) put(fields, [o.x, 0, o.z]); });
+        draw(mills, () => { for (const s of sim.structures) if (s.kind === 'refinery') put(mills, [s.x, 0, s.z], undefined, [0.7, 0.7, 0.7]); });
+        draw(guards, () => { for (const s of sim.structures) if (s.kind === 'defence') put(guards, [s.x, 0, s.z]); });
+        draw(trucks, () => { for (const s of sim.structures) if (s.truck) put(trucks, [s.truck.x, 0, s.truck.z]); });
+        el('#notice').textContent = sim.notice.left > 0 ? sim.notice.text : '';
 
         const text = `${clock(sim.time)} / ${clock(RUN_SECONDS)}|${Math.ceil(sim.health)}/${sim.maxHealth}|${sim.level}|${sim.kills}|${sim.payout}`;
         if (text !== shown) {
           shown = text;
-          el('#runText').textContent = `${clock(sim.time)} · Level ${sim.level} · Kills ${sim.kills} · ${sim.payout} cr · Esc pauses`;
+          el('#runText').textContent = `${clock(sim.time)} · Level ${sim.level} · Kills ${sim.kills} · ${sim.payout} cr · B builds · Esc pauses`;
           el('#healthFill').style.width = `${Math.max(0, (sim.health / sim.maxHealth) * 100)}%`;
         }
         el('#xpFill').style.width = `${Math.min(100, (sim.experience / experienceNeeded(sim.level)) * 100)}%`;
