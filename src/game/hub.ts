@@ -1,5 +1,6 @@
 import { GOALS, recruit, unitState, unitsOf } from './progression';
 import type { FactionId, Save } from './progression';
+import { STAGES, stageOpen } from './survivor/stages';
 import { writeSave } from './storage';
 
 /** The panel's tabs, and what is in the units and goals tabs. */
@@ -29,6 +30,8 @@ export function hub(save: Save, faction: FactionId): void {
     const r = save.records;
     add(intel, 'h2', 'Records');
     add(intel, 'div', `Best ${Math.floor(r.bestTime / 60)}:${String(Math.floor(r.bestTime % 60)).padStart(2, '0')} · level ${r.maxLevel} · kills ${r.kills} · wins ${r.wins}`);
+    add(intel, 'h2', 'Archive');
+    for (const s of STAGES) add(intel, 'div', stageOpen(save, s.n) ? `${s.n}. ${s.name}: ${s.briefing}` : `${s.n}. ???`);
     add(intel, 'h2', `Goals ${save.goals.length}/${GOALS.length}`);
     for (const goal of GOALS) add(intel, 'div', `${save.goals.includes(goal.id) ? '✔' : '·'} ${goal.hint}${goal.secret ? '' : ` (${goal.credits})`}`);
   };

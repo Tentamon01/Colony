@@ -11,6 +11,8 @@ import { canBuild, isUnlocked, recordRun } from '../progression';
 import type { Save } from '../progression';
 import { writeSave } from '../storage';
 import { enemyModel, playerModel } from './models';
+import { ARMIES, enemyFaction } from './stages';
+import type { Stage } from './stages';
 import { BUILDS, PASSIVES, RUN_SECONDS, Sim, TIERS, UNIT_STATS, WEAPONS, experienceNeeded } from './sim';
 import type { BuildId, Choice, Difficulty } from './sim';
 
@@ -21,11 +23,13 @@ const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60))
 const el = (id: string) => document.querySelector<HTMLElement>(id)!;
 
 export class RunScene extends Scene {
-  constructor(private readonly profile: Profile, private readonly save: Save, private readonly slot: number, private readonly difficulty: Difficulty) { super(); }
+  constructor(private readonly profile: Profile, private readonly save: Save, private readonly slot: number, private readonly difficulty: Difficulty, private readonly stage: Stage) { super(); }
 
   protected onEnter(): void {
     const r = this.engine.renderer;
-    const { map, faction } = this.profile;
+    const { faction } = this.profile;
+    const map = this.stage.ground;
+    const army = ARMIES[enemyFaction(faction.id, this.stage.n)];
     const lit = r.createMaterial({ vertexColors: true, flatShading: true });
     const glow = r.createMaterial({ vertexColors: true, unlit: true });
     const place = (mesh: MeshData, position: Vec3, yaw = 0) => {
@@ -56,11 +60,11 @@ export class RunScene extends Scene {
       obstacles.push({ x, z, r: size * 0.7 });
     }
 
-    const sim = new Sim({ seed: Date.now(), half: HALF, obstacles, slot: this.slot, difficulty: this.difficulty, unlocked: (u) => isUnlocked(this.save, u) });
+    const sim = new Sim({ seed: Date.now(), half: HALF, obstacles, slot: this.slot, difficulty: this.difficulty, stageHealth: this.stage.health, unlocked: (u) => isUnlocked(this.save, u) });
     const player = place(playerModel(UNIT_STATS[this.slot]!.vehicle, faction.accent), [0, 0, 0]);
     const aura = place(selectionRing(faction.accent, 1), [0, 0.15, 0]);
 
-    const enemies = TIERS.map((_, tier) => many(enemyModel(tier), 450));
+    const enemies = TIERS.map((_, tier) => many(enemyModel(tier, army.color), 450));
     const ore = many(box(0.18, 0.18, 0.18, hex(0x6ff0e0)), 460, glow);
     const coins = many(box(0.3, 0.3, 0.3, hex(0xffd24a)), 120, glow);
     const supply = many(box(0.8, 0.8, 0.8, hex(0xffffff)), 8, glow);
@@ -90,6 +94,7 @@ export class RunScene extends Scene {
     let paused = false, finished = false, shown = '';
     const overlay = el('#overlay'), hud = el('#runHud');
     hud.hidden = false;
+    let met = 0;
 
     const dialog = (title: string, lines: string[], buttons: [string, () => void][]) => {
       const heading = document.createElement('h2');
@@ -117,6 +122,7 @@ export class RunScene extends Scene {
       });
       writeSave(this.save);
       dialog(sim.over === 'won' ? 'You survived' : 'Run over', [
+        `${this.stage.name} · against ${army.name}`,
         `Time ${clock(sim.time)} · level ${sim.level} · kills ${sim.kills}`,
         `Earned ${this.save.credits - before} credits (now ${this.save.credits})`,
         ...done.map((g) => `Goal done: ${g.hint}`),
@@ -199,6 +205,10 @@ export class RunScene extends Scene {
         draw(mills, () => { for (const s of sim.structures) if (s.kind === 'refinery') put(mills, [s.x, 0, s.z], undefined, [0.7, 0.7, 0.7]); });
         draw(guards, () => { for (const s of sim.structures) if (s.kind === 'defence') put(guards, [s.x, 0, s.z]); });
         draw(trucks, () => { for (const s of sim.structures) if (s.truck) put(trucks, [s.truck.x, 0, s.truck.z]); });
+        // Name each boss as it arrives.
+        const boss = sim.enemies.find((e) => e.rank === 'midBoss' || e.rank === 'finalBoss');
+        const rank = boss ? (boss.rank === 'midBoss' ? 1 : 2) : 0;
+        if (rank > met) { met = rank; sim.notice = { text: `${rank === 1 ? army.midBoss : army.finalBoss} is coming`, left: 4 }; }
         el('#notice').textContent = sim.notice.left > 0 ? sim.notice.text : '';
 
         const text = `${clock(sim.time)} / ${clock(RUN_SECONDS)}|${Math.ceil(sim.health)}/${sim.maxHealth}|${sim.level}|${sim.kills}|${sim.payout}`;

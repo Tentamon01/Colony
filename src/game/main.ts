@@ -40,8 +40,8 @@ if (mode === 'base') {
   hub(save, profile.faction.id);
   await engine.scenes.goto(new ColonyScene(profile, save));
 } else {
-  const { unit, difficulty } = await runSetup(save, profile.faction.id);
+  const { unit, difficulty, stage } = await runSetup(save, profile.faction.id);
   el('#hud').hidden = true;
-  await engine.scenes.goto(new RunScene(profile, save, unit, difficulty));
+  await engine.scenes.goto(new RunScene(profile, save, unit, difficulty, stage));
 }
 canvas.focus();

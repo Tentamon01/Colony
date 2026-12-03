@@ -21,11 +21,11 @@ function buggy(body: number, trim: number): MeshData {
 export const playerModel = (vehicle: boolean, accent: number): MeshData => (vehicle ? buggy(0xd9d3c3, accent) : walker(accent, 0xd9d3c3));
 
 /** Enemies are one creature-like machine per tier, sized to a radius of 1 and scaled when drawn. */
-export function enemyModel(tier: number): MeshData {
-  const shades = [0x7d2f35, 0xb4553a, 0x6b2d52, 0x8c2a2a, 0x9a6a2a, 0x4d2f6b, 0x5b1f1f, 0x2f2a3a];
-  const color = shades[tier]!;
+export function enemyModel(tier: number, army: number): MeshData {
+  // The army's colour, darker for the heavier tiers.
+  const [r, g, b] = hex(army).map((v) => v * (1 - tier * 0.07)) as [number, number, number];
   const legs = 4 + (tier % 3) * 2;
-  const parts = [translate(sphere(0.75, 8, 6, hex(color)), 0, 0.9, 0), translate(box(0.3, 0.25, 0.7, hex(0xffd24a)), 0.65, 1.05, 0)];
+  const parts = [translate(sphere(0.75, 8, 6, [r, g, b]), 0, 0.9, 0), translate(box(0.3, 0.25, 0.7, hex(0xffd24a)), 0.65, 1.05, 0)];
   for (let i = 0; i < legs; i++) {
     const a = ((i + 0.5) / legs) * Math.PI * 2;
     parts.push(block(0x24202a, 0.18, 0.8, 0.18, Math.cos(a) * 0.8, 0.4, Math.sin(a) * 0.8));

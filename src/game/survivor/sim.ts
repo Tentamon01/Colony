@@ -92,7 +92,7 @@ export const TIERS = [
   { from: 390, health: 420, speed: 2, damage: 24, radius: 0.85 },
 ] as const;
 
-export type Rank = 'normal' | 'midBoss' | 'finalBoss';
+export type Rank = 'normal' | 'midBoss' | 'finalBoss' | 'secretBoss';
 export interface Enemy extends Point { tier: number; rank: Rank; health: number; speed: number; damage: number; radius: number; droneWait: number }
 export interface Pickup extends Point { kind: 'ore' | 'credits' | 'supply' | 'heal' | 'magnet' | 'bomb'; value: number }
 export interface Shot extends Point { vx: number; vz: number; damage: number; blast: number; life: number; homing: boolean }
@@ -101,7 +101,7 @@ export interface Bomb extends Point { fuse: number; damage: number; blast: numbe
 export interface Flash { x: number; z: number; tx: number; tz: number; radius: number; life: number }
 export type Choice = { type: 'weapon'; id: WeaponId } | { type: 'passive'; id: PassiveId } | { type: 'heal' };
 
-export interface RunOptions { seed: number; half: number; obstacles: Circle[]; slot: number; difficulty: Difficulty; unlocked: (unlock: string) => boolean }
+export interface RunOptions { seed: number; half: number; obstacles: Circle[]; slot: number; difficulty: Difficulty; stageHealth?: number; unlocked: (unlock: string) => boolean }
 
 export class Sim {
   time = 0;
@@ -138,6 +138,7 @@ export class Sim {
   private spawnWait = 0;
   private horde = 0;
   private midSpawned = false;
+  private secretSpawned = false;
   private finalSpawned = false;
   private state: number;
 
@@ -216,11 +217,11 @@ export class Sim {
 
   private add(tier: number, rank: Rank, angle: number, distance: number): void {
     const t = TIERS[tier]!, d = DIFFICULTIES[this.options.difficulty];
-    const boss = rank === 'finalBoss' ? { health: 9000, size: 2.3 } : rank === 'midBoss' ? { health: 2400, size: 1.8 } : null;
+    const boss = rank === 'secretBoss' ? { health: 5000, size: 2 } : rank === 'finalBoss' ? { health: 9000, size: 2.3 } : rank === 'midBoss' ? { health: 2400, size: 1.8 } : null;
     const enemy: Enemy = {
       x: this.player.x + Math.cos(angle) * distance, z: this.player.z + Math.sin(angle) * distance,
       tier, rank,
-      health: (boss ? boss.health : t.health * (1 + this.time / 400)) * d.health,
+      health: (boss ? boss.health : t.health * (1 + this.time / 400)) * d.health * (this.options.stageHealth ?? 1),
       speed: boss ? 2.4 : t.speed, damage: (boss ? 30 : t.damage) * d.damage, radius: t.radius * (boss ? boss.size : 1), droneWait: 0,
     };
     const edge = this.options.half - enemy.radius;
@@ -239,6 +240,8 @@ export class Sim {
     }
     if (!this.midSpawned && this.time >= MID_BOSS) { this.midSpawned = true; this.add(5, 'midBoss', this.random() * 6.3, 16); }
     if (!this.finalSpawned && this.time >= RUN_SECONDS) { this.finalSpawned = true; this.add(7, 'finalBoss', this.random() * 6.3, 16); }
+    // The secret boss: only for a player who is far ahead early.
+    if (!this.secretSpawned && this.level >= 25 && this.time < 480) { this.secretSpawned = true; this.add(7, 'secretBoss', this.random() * 6.3, 14); this.say('Something old has woken'); }
     this.spawnWait -= dt;
     if (this.spawnWait > 0) return;
     const perSecond = (1.2 + this.time / 75) * DIFFICULTIES[this.options.difficulty].spawn;
@@ -389,6 +392,7 @@ export class Sim {
     this.drop('ore', e.x, e.z, 1 + Math.floor(e.tier / 2));
     if (this.random() < 0.02) this.drop('credits', e.x + 0.4, e.z, 5);
     if (e.rank === 'midBoss') { this.midBosses++; this.drop('supply', e.x, e.z, 100); }
+    if (e.rank === 'secretBoss') { this.credits += 1000; this.say('The old one falls'); }
     if (e.rank === 'finalBoss') { this.credits += 500; this.over = 'won'; }
   }
 
