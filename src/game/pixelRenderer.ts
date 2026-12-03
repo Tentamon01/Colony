@@ -1,7 +1,7 @@
 import { ThreeRenderer } from '@engine/render/three/threeRenderer';
 
 /** CSS pixels to one pixel of the picture. */
-const PIXEL_SIZE = 3;
+const PIXEL_SIZE = 2;
 
 /** Draws at low resolution; the page scales the canvas up with hard edges. */
 export class PixelRenderer extends ThreeRenderer {

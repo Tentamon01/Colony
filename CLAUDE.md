@@ -9,5 +9,5 @@ An original game. Read `docs/design.md` first: it holds the systems, mechanics a
 - Art tools: Blockbench (`G:\GitHub\Blockbench`, export GLB) and Aseprite
   (`D:\program files (x86)\steam\steamapps\common\Aseprite\Aseprite.exe`).
 - Earlier original prototype, for reference: `G:\GitHub\Survivor`.
-- State: command vehicle drive-and-deploy works in `src/game` (`npm run dev`, port 5187); username,
-  faction and map choice not built. Ask before downloading packages (`npm install`). Don't push without permission.
+- State: command vehicle drive-and-deploy works in `src/game` (`npm run dev`, port 5187); including first-launch username,
+  faction and map choice, and first base building (`base.ts`), saved progression, goals and faction rosters (`progression.ts`; names and numbers are placeholders). A first Survivor run (`survivor/`) records runs and pays credits. Ask before downloading packages (`npm install`). Don't push without permission.

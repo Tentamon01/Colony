@@ -14,7 +14,9 @@ content. Names here are plain placeholders to be replaced with the new game's ow
 ## First launch
 Username (2-24 characters) -> choose a faction -> choose one of five small maps -> drive the
 command vehicle anywhere and deploy it (E, button, or click it again) into the headquarters.
-No troops or raids before that.
+No troops or raids before that. A new player has only the command vehicle (which becomes the
+headquarters) and 0 credits; goals unlock units and more buildings.
+Units and buildings are locked to their faction. A new account has exactly one playable unit.
 
 ## Survivor mode
 - 10-minute run; final boss at 10:00; destroying it wins. Mid-boss at 5:00.

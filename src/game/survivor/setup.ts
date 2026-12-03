@@ -1,0 +1,27 @@
+import { unitState, unitsOf } from '../progression';
+import type { FactionId, Save } from '../progression';
+import { DIFFICULTIES } from './sim';
+import type { Difficulty } from './sim';
+
+/** Which of your units goes out, and how hard it is. */
+export function runSetup(save: Save, faction: FactionId): Promise<{ unit: number; difficulty: Difficulty }> {
+  const menu = document.querySelector<HTMLElement>('#menu')!;
+  const choose = <T>(title: string, items: [string, T][]) =>
+    new Promise<T>((resolve) => {
+      const heading = document.createElement('h1');
+      heading.textContent = title;
+      menu.replaceChildren(heading, ...items.map(([text, value]) => {
+        const b = Object.assign(document.createElement('button'), { type: 'button', textContent: text });
+        b.addEventListener('click', () => resolve(value));
+        return b;
+      }));
+      menu.hidden = false;
+    });
+  return (async () => {
+    const owned = unitsOf(faction).filter((u) => unitState(save, faction, u) === 'owned');
+    const unit = await choose('Choose your unit', owned.map((u) => [u.name, u.slot]));
+    const difficulty = await choose('Difficulty', (Object.keys(DIFFICULTIES) as Difficulty[]).map((d) => [d[0]!.toUpperCase() + d.slice(1), d]));
+    menu.hidden = true;
+    return { unit, difficulty };
+  })();
+}

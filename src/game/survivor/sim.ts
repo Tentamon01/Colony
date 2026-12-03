@@ -1,0 +1,395 @@
+/**
+ * The rules of a Survivor run: seeded, fixed steps, no drawing. Timings, weapons, passives, the experience
+ * curve and difficulties follow docs/design.md; enemy, unit and boss numbers are placeholders.
+ */
+import type { Circle, Point } from '../ground';
+
+export const RUN_SECONDS = 600;
+const MID_BOSS = 300;
+const ENEMY_CAP = 420, PICKUP_CAP = 450;
+const HORDES = [120, 200, 420, 510];
+
+export const DIFFICULTIES = {
+  easy: { health: 0.75, spawn: 0.8, damage: 0.7 },
+  normal: { health: 1, spawn: 1, damage: 1 },
+  hard: { health: 1.35, spawn: 1.2, damage: 1.3 },
+} as const;
+export type Difficulty = keyof typeof DIFFICULTIES;
+
+/** By roster slot. */
+export const UNIT_STATS = [
+  { health: 110, speed: 5, armour: 0, vehicle: false },
+  { health: 130, speed: 4.6, armour: 1, vehicle: false },
+  { health: 120, speed: 6.4, armour: 0, vehicle: true },
+  { health: 180, speed: 4.4, armour: 2, vehicle: false },
+  { health: 260, speed: 4, armour: 4, vehicle: true },
+  { health: 160, speed: 5.4, armour: 2, vehicle: false },
+] as const;
+
+/** Level 1 and top level (8) of cooldown and damage. */
+export const WEAPONS = {
+  gun: { name: 'Rapid gun', cooldown: [0.5, 0.24], damage: [13, 34] },
+  cannon: { name: 'Cannon', cooldown: [1.05, 0.55], damage: [32, 85] },
+  lightning: { name: 'Chain lightning', cooldown: [1.7, 0.9], damage: [26, 70] },
+  missiles: { name: 'Homing missiles', cooldown: [2.3, 1.25], damage: [22, 48] },
+  beam: { name: 'Piercing beam', cooldown: [2.6, 1.3], damage: [45, 120] },
+  aura: { name: 'Aura', cooldown: [0.5, 0.5], damage: [11, 26] },
+  drones: { name: 'Orbiting drones', cooldown: [0.45, 0.45], damage: [16, 38] },
+  bombs: { name: 'Planted bombs', cooldown: [3, 1.6], damage: [60, 150] },
+  rockets: { name: 'Rocket strike', cooldown: [8, 4], damage: [160, 420] },
+} as const;
+export type WeaponId = keyof typeof WEAPONS;
+
+export const PASSIVES = {
+  health: '+20 health, +1 armour',
+  speed: '+8% speed',
+  experience: '+10% experience',
+  pickup: '+30% pickup range',
+  cooldown: '-6% cooldowns',
+  blast: '+12% blast, +5% damage',
+  regen: '+0.5 health a second',
+} as const;
+export type PassiveId = keyof typeof PASSIVES;
+
+export const experienceNeeded = (level: number): number => {
+  const l = level - 1;
+  return Math.round(5 + 4.5 * l + 0.3 * l * l);
+};
+
+/** Enemy tiers, in the order they appear. */
+export const TIERS = [
+  { from: 0, health: 16, speed: 2.2, damage: 6, radius: 0.35 },
+  { from: 40, health: 12, speed: 3.6, damage: 5, radius: 0.3 },
+  { from: 90, health: 42, speed: 2.3, damage: 9, radius: 0.4 },
+  { from: 150, health: 70, speed: 2.6, damage: 12, radius: 0.45 },
+  { from: 170, health: 55, speed: 4, damage: 10, radius: 0.5 },
+  { from: 260, health: 190, speed: 2.4, damage: 16, radius: 0.55 },
+  { from: 330, health: 160, speed: 3.4, damage: 14, radius: 0.65 },
+  { from: 390, health: 420, speed: 2, damage: 24, radius: 0.85 },
+] as const;
+
+export type Rank = 'normal' | 'midBoss' | 'finalBoss';
+export interface Enemy extends Point { tier: number; rank: Rank; health: number; speed: number; damage: number; radius: number; droneWait: number }
+export interface Pickup extends Point { kind: 'ore' | 'credits' | 'supply'; value: number }
+export interface Shot extends Point { vx: number; vz: number; damage: number; blast: number; life: number; homing: boolean }
+export interface Bomb extends Point { fuse: number; damage: number; blast: number }
+/** Something to see for a moment: a bolt or beam from here to there, or a burst. */
+export interface Flash { x: number; z: number; tx: number; tz: number; radius: number; life: number }
+export type Choice = { type: 'weapon'; id: WeaponId } | { type: 'passive'; id: PassiveId } | { type: 'heal' };
+
+export interface RunOptions { seed: number; half: number; obstacles: Circle[]; slot: number; difficulty: Difficulty; unlocked: (unlock: string) => boolean }
+
+export class Sim {
+  time = 0;
+  level = 1;
+  experience = 0;
+  kills = 0;
+  credits = 0;
+  supplyDrops = 0;
+  midBosses = 0;
+  health: number;
+  readonly player = { x: 0, z: 0, facing: 0 };
+  readonly weapons = new Map<WeaponId, { level: number; wait: number }>([['gun', { level: 1, wait: 0 }]]);
+  readonly passives = new Map<PassiveId, number>();
+  readonly enemies: Enemy[] = [];
+  readonly pickups: Pickup[] = [];
+  readonly shots: Shot[] = [];
+  readonly bombs: Bomb[] = [];
+  flashes: Flash[] = [];
+  /** Waiting for the player to pick one; the run stands still. */
+  choices: Choice[] | null = null;
+  over: 'won' | 'lost' | null = null;
+  private spawnWait = 0;
+  private horde = 0;
+  private midSpawned = false;
+  private finalSpawned = false;
+  private state: number;
+
+  constructor(readonly options: RunOptions) {
+    this.state = options.seed >>> 0 || 1;
+    this.health = this.maxHealth;
+  }
+
+  private random(): number {
+    let s = this.state;
+    s ^= s << 13; s ^= s >>> 17; s ^= s << 5;
+    this.state = s >>> 0;
+    return this.state / 4294967296;
+  }
+
+  private passive(id: PassiveId): number { return this.passives.get(id) ?? 0; }
+  get unit() { return UNIT_STATS[this.options.slot]!; }
+  get maxHealth(): number { return this.unit.health + 20 * this.passive('health'); }
+  get armour(): number { return this.unit.armour + this.passive('health'); }
+  get speed(): number { return this.unit.speed * (1 + 0.08 * this.passive('speed')); }
+  get pickupRange(): number { return 2 * (1 + 0.3 * this.passive('pickup')); }
+  get auraRadius(): number { return 1.6 + (1.8 * ((this.weapons.get('aura')?.level ?? 1) - 1)) / 7; }
+  get droneCount(): number { const w = this.weapons.get('drones'); return w ? 1 + Math.floor(w.level / 2) : 0; }
+  drone(i: number): Point {
+    const a = this.time * 2.6 + (i * Math.PI * 2) / this.droneCount;
+    return { x: this.player.x + Math.cos(a) * 2.2, z: this.player.z + Math.sin(a) * 2.2 };
+  }
+
+  /** `move` is a direction on the ground; its length is ignored. */
+  step(dt: number, move: Point): void {
+    if (this.over || this.choices) return;
+    this.time += dt;
+    this.movePlayer(dt, move);
+    this.spawn(dt);
+    this.moveEnemies(dt);
+    this.fire(dt);
+    this.moveShots(dt);
+    this.collect(dt);
+    this.health = Math.min(this.maxHealth, this.health + 0.5 * this.passive('regen') * dt);
+    for (const f of this.flashes) f.life -= dt;
+    this.flashes = this.flashes.filter((f) => f.life > 0);
+    for (let i = this.enemies.length - 1; i >= 0; i--) if (this.enemies[i]!.health <= 0) this.kill(i);
+    if (this.health <= 0) this.over = 'lost';
+    else if (this.experience >= experienceNeeded(this.level)) this.levelUp();
+  }
+
+  private pushOut(p: Point, radius: number): void {
+    for (const o of this.options.obstacles) {
+      const dx = p.x - o.x, dz = p.z - o.z, min = o.r + radius;
+      const d2 = dx * dx + dz * dz;
+      if (d2 >= min * min || d2 === 0) continue;
+      const d = Math.sqrt(d2);
+      p.x = o.x + (dx / d) * min; p.z = o.z + (dz / d) * min;
+    }
+    const edge = this.options.half - radius;
+    p.x = Math.max(-edge, Math.min(edge, p.x)); p.z = Math.max(-edge, Math.min(edge, p.z));
+  }
+
+  private movePlayer(dt: number, move: Point): void {
+    const length = Math.hypot(move.x, move.z);
+    if (!length) return;
+    this.player.x += (move.x / length) * this.speed * dt;
+    this.player.z += (move.z / length) * this.speed * dt;
+    this.player.facing = Math.atan2(-move.z, move.x);
+    this.pushOut(this.player, 0.5);
+  }
+
+  private add(tier: number, rank: Rank, angle: number, distance: number): void {
+    const t = TIERS[tier]!, d = DIFFICULTIES[this.options.difficulty];
+    const boss = rank === 'finalBoss' ? { health: 9000, size: 2.3 } : rank === 'midBoss' ? { health: 2400, size: 1.8 } : null;
+    const enemy: Enemy = {
+      x: this.player.x + Math.cos(angle) * distance, z: this.player.z + Math.sin(angle) * distance,
+      tier, rank,
+      health: (boss ? boss.health : t.health * (1 + this.time / 400)) * d.health,
+      speed: boss ? 2.4 : t.speed, damage: (boss ? 30 : t.damage) * d.damage, radius: t.radius * (boss ? boss.size : 1), droneWait: 0,
+    };
+    const edge = this.options.half - enemy.radius;
+    // Off the map: come from the other side instead.
+    if (Math.abs(enemy.x) > edge) enemy.x = this.player.x - Math.cos(angle) * distance;
+    if (Math.abs(enemy.z) > edge) enemy.z = this.player.z - Math.sin(angle) * distance;
+    this.pushOut(enemy, enemy.radius);
+    this.enemies.push(enemy);
+  }
+
+  private spawn(dt: number): void {
+    const unlocked = TIERS.filter((t) => this.time >= t.from).length;
+    if (this.horde < HORDES.length && this.time >= HORDES[this.horde]!) {
+      this.horde++;
+      for (let i = 0; i < 40 && this.enemies.length < ENEMY_CAP; i++) this.add(Math.min(unlocked - 1, 2), 'normal', (i / 40) * Math.PI * 2, 17);
+    }
+    if (!this.midSpawned && this.time >= MID_BOSS) { this.midSpawned = true; this.add(5, 'midBoss', this.random() * 6.3, 16); }
+    if (!this.finalSpawned && this.time >= RUN_SECONDS) { this.finalSpawned = true; this.add(7, 'finalBoss', this.random() * 6.3, 16); }
+    this.spawnWait -= dt;
+    if (this.spawnWait > 0) return;
+    const perSecond = (1.2 + this.time / 75) * DIFFICULTIES[this.options.difficulty].spawn;
+    this.spawnWait += 1 / perSecond;
+    if (this.enemies.length >= ENEMY_CAP) return;
+    // Newer tiers more often.
+    const tier = Math.max(0, unlocked - 1 - Math.floor(this.random() ** 2 * 4));
+    this.add(tier, 'normal', this.random() * Math.PI * 2, 15 + this.random() * 5);
+  }
+
+  private moveEnemies(dt: number): void {
+    const p = this.player;
+    let hurt = 0;
+    for (const e of this.enemies) {
+      const dx = p.x - e.x, dz = p.z - e.z, d = Math.hypot(dx, dz) || 1;
+      const reach = e.radius + 0.45;
+      if (d > reach) {
+        e.x += (dx / d) * e.speed * dt; e.z += (dz / d) * e.speed * dt;
+        this.pushOut(e, e.radius);
+      } else hurt = Math.max(hurt, e.damage);
+    }
+    // Contact damage a second, from the hardest hitter touching, lowered by armour.
+    if (hurt) this.health -= Math.max(1, hurt - this.armour) * dt * 2;
+  }
+
+  private nearest(from: Point, range: number, skip?: Set<Enemy>): Enemy | null {
+    let best: Enemy | null = null, distance = range;
+    for (const e of this.enemies) {
+      const d = Math.hypot(e.x - from.x, e.z - from.z);
+      if (d < distance && e.health > 0 && !skip?.has(e)) { best = e; distance = d; }
+    }
+    return best;
+  }
+
+  private burst(x: number, z: number, radius: number, damage: number): void {
+    for (const e of this.enemies) if (Math.hypot(e.x - x, e.z - z) <= radius + e.radius) e.health -= damage;
+    this.flashes.push({ x, z, tx: x, tz: z, radius, life: 0.18 });
+  }
+
+  private shoot(target: Enemy, angleOffset: number, damage: number, blast: number, speed: number, homing: boolean): void {
+    const p = this.player;
+    const a = Math.atan2(target.z - p.z, target.x - p.x) + angleOffset;
+    this.shots.push({ x: p.x, z: p.z, vx: Math.cos(a) * speed, vz: Math.sin(a) * speed, damage, blast, life: 1.6, homing });
+  }
+
+  private fire(dt: number): void {
+    const p = this.player;
+    const blast = 1 + 0.12 * this.passive('blast');
+    for (const [id, w] of this.weapons) {
+      const def = WEAPONS[id], k = (w.level - 1) / 7;
+      const damage = (def.damage[0] + (def.damage[1] - def.damage[0]) * k) * (1 + 0.05 * this.passive('blast'));
+      if (id === 'drones') {
+        for (const e of this.enemies) {
+          e.droneWait -= dt;
+          if (e.droneWait > 0) continue;
+          for (let i = 0; i < this.droneCount; i++) {
+            const at = this.drone(i);
+            if (Math.hypot(e.x - at.x, e.z - at.z) <= e.radius + 0.35) { e.health -= damage; e.droneWait = 0.45; break; }
+          }
+        }
+        continue;
+      }
+      w.wait -= dt;
+      if (w.wait > 0) continue;
+      const target = this.nearest(p, id === 'gun' ? 6.5 : 10);
+      if (!target && id !== 'aura' && id !== 'bombs') continue;
+      w.wait = (def.cooldown[0] + (def.cooldown[1] - def.cooldown[0]) * k) * 0.94 ** this.passive('cooldown');
+      const spread = (n: number, each: (offset: number, i: number) => void) => { for (let i = 0; i < n; i++) each((i - (n - 1) / 2) * 0.16, i); };
+      if (id === 'gun') spread(1 + (w.level >= 3 ? 1 : 0) + (w.level >= 6 ? 1 : 0), (o) => this.shoot(target!, o, damage, 0, 18, false));
+      else if (id === 'cannon') spread(1 + (w.level >= 3 ? 1 : 0) + (w.level >= 6 ? 1 : 0), (o) => this.shoot(target!, o, damage, 0.55 * blast, 13, false));
+      else if (id === 'missiles') spread(1 + w.level, (o) => this.shoot(target!, o * 4, damage, 0.9 * blast, 9, true));
+      else if (id === 'lightning') {
+        const hit = new Set<Enemy>();
+        let from: Point = p, next: Enemy | null = target;
+        for (let i = 0; next && i < 3 + w.level; i++) {
+          next.health -= damage; hit.add(next);
+          this.flashes.push({ x: from.x, z: from.z, tx: next.x, tz: next.z, radius: 0, life: 0.12 });
+          from = next; next = this.nearest(from, 4, hit);
+        }
+      } else if (id === 'beam') {
+        const base = Math.atan2(target!.z - p.z, target!.x - p.x);
+        const count = w.level >= 7 ? 5 : w.level >= 4 ? 3 : 1;
+        for (let i = 0; i < count; i++) {
+          const a = base + (i * Math.PI * 2) / count, ux = Math.cos(a), uz = Math.sin(a);
+          for (const e of this.enemies) {
+            const along = (e.x - p.x) * ux + (e.z - p.z) * uz, off = Math.abs((e.x - p.x) * uz - (e.z - p.z) * ux);
+            if (along > 0 && along < 12 && off <= e.radius + 0.25) e.health -= damage;
+          }
+          this.flashes.push({ x: p.x, z: p.z, tx: p.x + ux * 12, tz: p.z + uz * 12, radius: 0, life: 0.16 });
+        }
+      } else if (id === 'aura') {
+        const radius = this.auraRadius * blast;
+        for (const e of this.enemies) {
+          const d = Math.hypot(e.x - p.x, e.z - p.z);
+          if (d > radius + e.radius) continue;
+          e.health -= damage;
+          if (e.rank === 'normal' && d > 0) { e.x += ((e.x - p.x) / d) * 0.35; e.z += ((e.z - p.z) / d) * 0.35; }
+        }
+      } else if (id === 'bombs') {
+        for (let i = 0; i < 1 + Math.floor((w.level - 1) / 2); i++) {
+          this.bombs.push({ x: p.x + (this.random() - 0.5) * 2, z: p.z + (this.random() - 0.5) * 2, fuse: 1.2, damage, blast: (1.5 + 0.9 * k) * blast });
+        }
+      } else if (id === 'rockets') {
+        const crowd = (c: Enemy) => this.enemies.filter((e) => Math.hypot(e.x - c.x, e.z - c.z) < 2.5).length;
+        const near = this.enemies.filter((e) => Math.hypot(e.x - p.x, e.z - p.z) < 12).slice(0, 60);
+        const picked = near.map((e) => ({ e, n: crowd(e) })).sort((a, b) => b.n - a.n).slice(0, w.level >= 5 ? 2 : 1);
+        for (const { e } of picked) this.burst(e.x, e.z, 2.5 * blast, damage);
+      }
+    }
+    for (let i = this.bombs.length - 1; i >= 0; i--) {
+      const b = this.bombs[i]!;
+      b.fuse -= dt;
+      if (b.fuse > 0) continue;
+      this.burst(b.x, b.z, b.blast, b.damage);
+      this.bombs.splice(i, 1);
+    }
+  }
+
+  private moveShots(dt: number): void {
+    for (let i = this.shots.length - 1; i >= 0; i--) {
+      const s = this.shots[i]!;
+      s.life -= dt;
+      if (s.homing) {
+        const t = this.nearest(s, 8);
+        if (t) {
+          const d = Math.hypot(t.x - s.x, t.z - s.z) || 1, speed = Math.hypot(s.vx, s.vz);
+          s.vx += (((t.x - s.x) / d) * speed - s.vx) * Math.min(1, dt * 6);
+          s.vz += (((t.z - s.z) / d) * speed - s.vz) * Math.min(1, dt * 6);
+        }
+      }
+      s.x += s.vx * dt; s.z += s.vz * dt;
+      const hit = this.enemies.find((e) => e.health > 0 && Math.hypot(e.x - s.x, e.z - s.z) <= e.radius + 0.2);
+      if (hit) { if (s.blast) this.burst(s.x, s.z, s.blast, s.damage); else hit.health -= s.damage; }
+      if (hit || s.life <= 0) this.shots.splice(i, 1);
+    }
+  }
+
+  private drop(kind: Pickup['kind'], x: number, z: number, value: number): void {
+    if (this.pickups.length < PICKUP_CAP || kind !== 'ore') this.pickups.push({ kind, x, z, value });
+    else this.pickups.find((p) => p.kind === 'ore')!.value += value;
+  }
+
+  private kill(i: number): void {
+    const e = this.enemies[i]!;
+    this.enemies.splice(i, 1);
+    this.kills++;
+    this.drop('ore', e.x, e.z, 1 + Math.floor(e.tier / 2));
+    if (this.random() < 0.02) this.drop('credits', e.x + 0.4, e.z, 5);
+    if (e.rank === 'midBoss') { this.midBosses++; this.drop('supply', e.x, e.z, 100); }
+    if (e.rank === 'finalBoss') { this.credits += 500; this.over = 'won'; }
+  }
+
+  private collect(dt: number): void {
+    const p = this.player;
+    for (let i = this.pickups.length - 1; i >= 0; i--) {
+      const it = this.pickups[i]!;
+      const d = Math.hypot(p.x - it.x, p.z - it.z);
+      if (d > this.pickupRange) continue;
+      if (d > 0.5) { it.x += ((p.x - it.x) / d) * 12 * dt; it.z += ((p.z - it.z) / d) * 12 * dt; continue; }
+      if (it.kind === 'ore') this.experience += it.value * (1 + 0.1 * this.passive('experience'));
+      else if (it.kind === 'credits') this.credits += it.value;
+      else { this.supplyDrops++; this.credits += it.value; this.health = this.maxHealth; }
+      this.pickups.splice(i, 1);
+    }
+  }
+
+  private levelUp(): void {
+    this.experience -= experienceNeeded(this.level);
+    this.level++;
+    const open = this.options.unlocked;
+    const pool: Choice[] = [];
+    for (const id of Object.keys(WEAPONS) as WeaponId[]) {
+      const have = this.weapons.get(id);
+      if (have ? have.level < 8 : this.weapons.size < 6 && open(`weapon:${id}`)) pool.push({ type: 'weapon', id });
+    }
+    for (const id of Object.keys(PASSIVES) as PassiveId[]) {
+      const have = this.passives.get(id) ?? 0;
+      if (have ? have < 5 : this.passives.size < 6 && (id === 'health' || open(`passive:${id}`))) pool.push({ type: 'passive', id });
+    }
+    const picked: Choice[] = [];
+    while (pool.length && picked.length < 3) picked.push(...pool.splice(Math.floor(this.random() * pool.length), 1));
+    this.choices = picked.length ? picked : [{ type: 'heal' }];
+  }
+
+  choose(choice: Choice): void {
+    if (choice.type === 'heal') this.health = this.maxHealth;
+    else if (choice.type === 'weapon') {
+      const have = this.weapons.get(choice.id);
+      if (have) have.level++; else this.weapons.set(choice.id, { level: 1, wait: 0 });
+    } else {
+      this.passives.set(choice.id, this.passive(choice.id) + 1);
+      if (choice.id === 'health') this.health += 20;
+    }
+    this.choices = null;
+  }
+
+  /** What the run is worth when it ends: what was picked up, and a bonus for lasting. */
+  get payout(): number { return this.credits + Math.floor(this.time / 6); }
+}

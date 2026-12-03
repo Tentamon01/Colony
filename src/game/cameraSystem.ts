@@ -22,6 +22,10 @@ export class CameraSystem implements System {
     this.apply();
   }
 
+  /** The point on the ground the camera looks at. */
+  get centre(): { x: number; z: number } { return this.at; }
+  look(x: number, z: number): void { this.goal.x = this.clamp(x); this.goal.z = this.clamp(z); }
+
   update(dt: number): void {
     const input = this.scene.engine.input;
     const x = input.axis('left', 'right'), y = input.axis('down', 'up');

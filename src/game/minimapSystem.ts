@@ -1,0 +1,54 @@
+import { MeshRenderer, Transform } from '@engine/index';
+import type { Entity, Scene, System } from '@engine/index';
+import type { Ground, Point } from './ground';
+
+/** The map in the panel. A click moves the camera there. It goes dark when power runs short. */
+export class MinimapSystem implements System {
+  readonly name = 'minimap';
+  private scene!: Scene;
+  private readonly canvas = document.querySelector<HTMLCanvasElement>('#minimap')!;
+  private readonly onClick: (e: MouseEvent) => void;
+
+  constructor(
+    private readonly ground: Ground, private readonly ore: Point[], private readonly vehicle: Entity,
+    private readonly view: () => Point, look: (x: number, z: number) => void, private readonly dark: () => boolean,
+  ) {
+    this.onClick = (e) => {
+      const r = this.canvas.getBoundingClientRect();
+      // The drawing is square and centred in its box.
+      const side = Math.min(r.width, r.height);
+      const at = (v: number, box: number) => ((v - (box - side) / 2) / side - 0.5) * ground.half * 2;
+      look(at(e.clientX - r.left, r.width), at(e.clientY - r.top, r.height));
+    };
+  }
+
+  init(scene: Scene): void { this.scene = scene; this.canvas.addEventListener('click', this.onClick); }
+  dispose(): void { this.canvas.removeEventListener('click', this.onClick); }
+
+  update(): void {
+    const g = this.canvas.getContext('2d')!;
+    const size = this.canvas.width, scale = size / (this.ground.half * 2);
+    g.fillStyle = '#10141b';
+    g.fillRect(0, 0, size, size);
+    if (this.dark()) {
+      g.fillStyle = '#a8402f'; g.font = '16px monospace'; g.textAlign = 'center';
+      g.fillText('LOW POWER', size / 2, size / 2);
+      return;
+    }
+    const dot = (x: number, z: number, r: number, color: string) => {
+      g.fillStyle = color;
+      g.beginPath();
+      g.arc((x + this.ground.half) * scale, (z + this.ground.half) * scale, Math.max(2, r * scale), 0, Math.PI * 2);
+      g.fill();
+    };
+    for (const o of this.ground.obstacles) dot(o.x, o.z, o.r, '#59606d');
+    for (const o of this.ore) dot(o.x, o.z, 1.4, '#56d6c9');
+    if (this.scene.world.get(this.vehicle, MeshRenderer)!.visible) {
+      const p = this.scene.world.get(this.vehicle, Transform)!.position;
+      dot(p[0], p[2], 1, '#e09a2c');
+    }
+    const v = this.view();
+    g.strokeStyle = '#e8e4d8';
+    g.strokeRect((v.x + this.ground.half - 8) * scale, (v.z + this.ground.half - 8) * scale, 16 * scale, 16 * scale);
+  }
+}

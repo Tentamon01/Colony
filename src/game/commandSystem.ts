@@ -23,12 +23,19 @@ export class CommandSystem implements System {
   private readonly status = document.querySelector<HTMLElement>('#status')!;
   private readonly onButton = () => this.deploy();
 
-  constructor(private readonly ground: Ground, private readonly parts: CommandParts) {}
+  constructor(private readonly ground: Ground, private readonly parts: CommandParts, private readonly onDeploy: (x: number, z: number) => void) {}
 
   init(scene: Scene): void {
     this.scene = scene;
     this.button.addEventListener('click', this.onButton);
     this.show();
+  }
+
+  /** A saved base: the vehicle has already become the headquarters. */
+  restore(x: number, z: number): void {
+    const v = this.transform(this.parts.vehicle);
+    v.position = [x, 0, z]; v.teleported = true;
+    this.deploy();
   }
 
   dispose(): void { this.button.removeEventListener('click', this.onButton); }
@@ -85,7 +92,7 @@ export class CommandSystem implements System {
       this.path = path;
       const end = path[path.length - 1]!;
       const m = this.transform(this.parts.marker);
-      m.position = [end.x, 0.05, end.z]; m.teleported = true;
+      m.position = [end.x, 0.1, end.z]; m.teleported = true;
     }
     this.show();
   }
@@ -99,13 +106,14 @@ export class CommandSystem implements System {
     const hq = this.transform(this.parts.headquarters);
     hq.position = [x, 0, z]; hq.teleported = true;
     this.ground.obstacles.push({ x, z, r: HQ_RADIUS });
+    this.onDeploy(x, z);
     this.show();
   }
 
   private follow(): void {
     const p = this.transform(this.parts.vehicle).position;
     const ring = this.transform(this.parts.ring);
-    ring.position = [p[0], 0.05, p[2]];
+    ring.position = [p[0], 0.1, p[2]];
   }
 
   /** Brings what is on screen in step with the state. */
