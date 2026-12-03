@@ -2,6 +2,7 @@
  * The rules of a Survivor run: seeded, fixed steps, no drawing. Timings, weapons, passives, the experience
  * curve and difficulties follow docs/design.md; enemy, unit and boss numbers are placeholders.
  */
+import type { Perk } from '../base';
 import type { Circle, Point } from '../ground';
 
 export const RUN_SECONDS = 600;
@@ -101,7 +102,7 @@ export interface Bomb extends Point { fuse: number; damage: number; blast: numbe
 export interface Flash { x: number; z: number; tx: number; tz: number; radius: number; life: number }
 export type Choice = { type: 'weapon'; id: WeaponId } | { type: 'passive'; id: PassiveId } | { type: 'heal' };
 
-export interface RunOptions { seed: number; half: number; obstacles: Circle[]; slot: number; difficulty: Difficulty; stageHealth?: number; unlocked: (unlock: string) => boolean }
+export interface RunOptions { seed: number; half: number; obstacles: Circle[]; slot: number; difficulty: Difficulty; stageHealth?: number; bonus?: Partial<Record<Perk, number>>; unlocked: (unlock: string) => boolean }
 
 export class Sim {
   time = 0;
@@ -160,12 +161,14 @@ export class Sim {
     return this.state / 4294967296;
   }
 
+  /** Ranks of a bonus from the base's upgrade buildings. */
+  private bonus(perk: Perk): number { return this.options.bonus?.[perk] ?? 0; }
   private passive(id: PassiveId): number { return this.passives.get(id) ?? 0; }
   get unit() { return UNIT_STATS[this.options.slot]!; }
-  get maxHealth(): number { return this.unit.health + 20 * this.passive('health'); }
-  get armour(): number { return this.unit.armour + this.passive('health'); }
-  get speed(): number { return this.unit.speed * (1 + 0.08 * this.passive('speed')); }
-  get pickupRange(): number { return 2 * (1 + 0.3 * this.passive('pickup')); }
+  get maxHealth(): number { return Math.round(this.unit.health * (1 + 0.1 * this.bonus('health'))) + 20 * this.passive('health'); }
+  get armour(): number { return this.unit.armour + this.passive('health') + this.bonus('armour'); }
+  get speed(): number { return this.unit.speed * (1 + 0.08 * this.passive('speed') + 0.05 * this.bonus('speed')); }
+  get pickupRange(): number { return 2 * (1 + 0.3 * this.passive('pickup') + 0.25 * this.bonus('pickup')); }
   get auraRadius(): number { return 1.6 + (1.8 * ((this.weapons.get('aura')?.level ?? 1) - 1)) / 7; }
   get droneCount(): number { const w = this.weapons.get('drones'); return w ? 1 + Math.floor(w.level / 2) : 0; }
   drone(i: number): Point {
@@ -186,7 +189,7 @@ export class Sim {
     this.fire(dt);
     this.moveShots(dt);
     this.collect(dt);
-    this.health = Math.min(this.maxHealth, this.health + 0.5 * this.passive('regen') * dt);
+    this.health = Math.min(this.maxHealth, this.health + (0.5 * this.passive('regen') + 0.1 * this.bonus('repair')) * dt);
     for (const f of this.flashes) f.life -= dt;
     this.flashes = this.flashes.filter((f) => f.life > 0);
     for (let i = this.enemies.length - 1; i >= 0; i--) if (this.enemies[i]!.health <= 0) this.kill(i);
@@ -289,11 +292,11 @@ export class Sim {
 
   private fire(dt: number): void {
     const p = this.player;
-    const blast = 1 + 0.12 * this.passive('blast');
+    const blast = 1 + 0.12 * this.passive('blast') + 0.05 * this.bonus('blast');
     for (const [id, w] of this.weapons) {
       const def = WEAPONS[id], k = (w.level - 1) / 7;
       const evolved = this.evolved.has(id);
-      const damage = (def.damage[0] + (def.damage[1] - def.damage[0]) * k) * (1 + 0.05 * this.passive('blast')) * (evolved ? 2 : 1);
+      const damage = (def.damage[0] + (def.damage[1] - def.damage[0]) * k) * (1 + 0.05 * this.passive('blast')) * (evolved ? 2 : 1) * (1 + 0.05 * this.bonus('damage'));
       if (id === 'drones') {
         for (const e of this.enemies) {
           e.droneWait -= dt;
@@ -309,7 +312,7 @@ export class Sim {
       if (w.wait > 0) continue;
       const target = this.nearest(p, id === 'gun' ? 6.5 : 10);
       if (!target && id !== 'aura' && id !== 'bombs') continue;
-      w.wait = (def.cooldown[0] + (def.cooldown[1] - def.cooldown[0]) * k) * 0.94 ** this.passive('cooldown') * (evolved ? 0.7 : 1);
+      w.wait = (def.cooldown[0] + (def.cooldown[1] - def.cooldown[0]) * k) * 0.94 ** this.passive('cooldown') * (evolved ? 0.7 : 1) * (1 - 0.025 * this.bonus('cooldown'));
       const spread = (n: number, each: (offset: number, i: number) => void) => { for (let i = 0; i < n; i++) each((i - (n - 1) / 2) * 0.16, i); };
       if (id === 'gun') spread(1 + (w.level >= 3 ? 1 : 0) + (w.level >= 6 ? 1 : 0), (o) => this.shoot(target!, o, damage, 0, 18, false));
       else if (id === 'cannon') spread(1 + (w.level >= 3 ? 1 : 0) + (w.level >= 6 ? 1 : 0), (o) => this.shoot(target!, o, damage, 0.55 * blast, 13, false));
@@ -403,7 +406,7 @@ export class Sim {
       const d = Math.hypot(p.x - it.x, p.z - it.z);
       if (d > this.pickupRange) continue;
       if (d > 0.5) { it.x += ((p.x - it.x) / d) * 12 * dt; it.z += ((p.z - it.z) / d) * 12 * dt; continue; }
-      if (it.kind === 'ore') this.experience += it.value * (1 + 0.1 * this.passive('experience'));
+      if (it.kind === 'ore') this.experience += it.value * (1 + 0.1 * this.passive('experience') + 0.03 * this.bonus('experience'));
       else if (it.kind === 'credits') this.credits += it.value;
       else if (it.kind === 'supply') this.openSupply(it.value);
       else if (it.kind === 'heal') this.health = Math.min(this.maxHealth, this.health + 40);
@@ -562,5 +565,5 @@ export class Sim {
   }
 
   /** What the run is worth when it ends: what was picked up, and a bonus for lasting. */
-  get payout(): number { return this.credits + Math.floor(this.time / 6); }
+  get payout(): number { return Math.round((this.credits + Math.floor(this.time / 6)) * (1 + 0.1 * this.bonus('credits'))); }
 }

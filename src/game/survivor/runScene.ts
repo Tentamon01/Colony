@@ -5,6 +5,7 @@ import {
 import type { InstancedMeshData, MeshData, Quat, Vec3 } from '@engine/index';
 import { gunPost, harvester, refinery, selectionRing } from '../art/structures';
 import { crystals, pebbles, rock, terrain } from '../art/terrain';
+import { perks } from '../base';
 import type { Circle } from '../ground';
 import type { Profile } from '../profile';
 import { canBuild, isUnlocked, recordRun } from '../progression';
@@ -60,7 +61,7 @@ export class RunScene extends Scene {
       obstacles.push({ x, z, r: size * 0.7 });
     }
 
-    const sim = new Sim({ seed: Date.now(), half: HALF, obstacles, slot: this.slot, difficulty: this.difficulty, stageHealth: this.stage.health, unlocked: (u) => isUnlocked(this.save, u) });
+    const sim = new Sim({ seed: Date.now(), half: HALF, obstacles, slot: this.slot, difficulty: this.difficulty, stageHealth: this.stage.health, bonus: perks(this.save.base?.buildings ?? []), unlocked: (u) => isUnlocked(this.save, u) });
     const player = place(playerModel(UNIT_STATS[this.slot]!.vehicle, faction.accent), [0, 0, 0]);
     const aura = place(selectionRing(faction.accent, 1), [0, 0.15, 0]);
 

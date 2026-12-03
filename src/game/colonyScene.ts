@@ -3,7 +3,8 @@ import {
   hex, makeRandom, quatYaw,
 } from '@engine/index';
 import type { MeshData, Vec3 } from '@engine/index';
-import { beamTower, commandVehicle, gunPost, harvester, headquarters, powerPlant, refinery, selectionRing } from './art/structures';
+import { ARMIES, enemyFaction } from './survivor/stages';
+import { beamTower, commandVehicle, gatling, gunPost, hall, harvester, headquarters, lightningTower, missileBattery, powerPlant, raider, refinery, selectionRing } from './art/structures';
 import { crystals, pebbles, rock, terrain } from './art/terrain';
 import type { Profile } from './profile';
 import type { Save } from './progression';
@@ -74,7 +75,14 @@ export class ColonyScene extends Scene {
     this.world.get(cursor, MeshRenderer)!.visible = false;
     const baseSystem = new BaseSystem(ground, ore, {
       place,
-      buildings: { power: powerPlant(faction.accent), refinery: refinery(faction.accent), gunPost: gunPost(faction.accent), beamTower: beamTower(faction.accent) },
+      buildings: {
+        power: powerPlant(faction.accent), refinery: refinery(faction.accent), gunPost: gunPost(faction.accent), beamTower: beamTower(faction.accent),
+        missileBattery: missileBattery(faction.accent), lightningTower: lightningTower(faction.accent), gatling: gatling(faction.accent),
+        damageHall: hall(faction.accent, 0xd8463a, 1), healthHall: hall(faction.accent, 0x4fbf5f, 0.8), armourHall: hall(faction.accent, 0x8d97a8, 0.5),
+        repairHall: hall(faction.accent, 0xffd24a, 0.6), creditsHall: hall(faction.accent, 0xe8b830, 1.2), experienceHall: hall(faction.accent, 0x56d6c9, 1.1),
+        pickupHall: hall(faction.accent, 0xc66ad8, 0.9), cooldownHall: hall(faction.accent, 0x5a8fe0, 1.3), blastHall: hall(faction.accent, 0xf07a2a, 0.7), speedHall: hall(faction.accent, 0xf4f4f4, 1.4),
+      },
+      raider: raider(ARMIES[enemyFaction(faction.id, 1)].color),
       harvester: harvester(faction.accent),
       cursor,
     }, this.save, faction.id);

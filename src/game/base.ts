@@ -11,15 +11,42 @@ export const LOAD = 150;
 // sale share are placeholders: the design gives none.
 export const START_CREDITS = 0;
 export const SALE_SHARE = 0.5;
+/** `hp`, `range` and `dps` of defences come from the design; hit points of the other buildings are placeholders. */
+interface Spec { name: string; cost: number; power: number; radius: number; hp: number; range?: number; dps?: number; perk?: Perk; ranks?: number }
+export type Perk = 'damage' | 'health' | 'armour' | 'repair' | 'credits' | 'experience' | 'pickup' | 'cooldown' | 'blast' | 'speed';
+
+/** A permanent run bonus: one building of each, its price rising with the rank. */
+const upgradeHall = (name: string, cost: number, ranks: number, perk: Perk): Spec => ({ name, cost, power: 0, radius: 1.2, hp: 600, perk, ranks });
+
 export const KINDS = {
-  power: { name: 'Power plant', cost: 600, power: 0, radius: 1.5 },
-  refinery: { name: 'Refinery', cost: 1400, power: 30, radius: 2 },
-  gunPost: { name: 'Gun post', cost: 500, power: 0, radius: 1 },
-  beamTower: { name: 'Beam tower', cost: 1500, power: 75, radius: 1 },
-} as const;
+  power: { name: 'Power plant', cost: 600, power: 0, radius: 1.5, hp: 600 } as Spec,
+  refinery: { name: 'Refinery', cost: 1400, power: 30, radius: 2, hp: 900 } as Spec,
+  gunPost: { name: 'Gun post', cost: 500, power: 0, radius: 1, hp: 500, range: 5, dps: 14 } as Spec,
+  beamTower: { name: 'Beam tower', cost: 1500, power: 75, radius: 1, hp: 700, range: 7, dps: 40 } as Spec,
+  missileBattery: { name: 'Missile battery', cost: 1000, power: 50, radius: 1, hp: 800, range: 8, dps: 22 } as Spec,
+  lightningTower: { name: 'Lightning tower', cost: 1500, power: 75, radius: 1, hp: 700, range: 6.5, dps: 45 } as Spec,
+  gatling: { name: 'Gatling', cost: 700, power: 25, radius: 1, hp: 800, range: 6, dps: 22 } as Spec,
+  damageHall: upgradeHall('Damage +5%', 200, 5, 'damage'),
+  healthHall: upgradeHall('Health +10%', 200, 3, 'health'),
+  armourHall: upgradeHall('Armour +1', 600, 3, 'armour'),
+  repairHall: upgradeHall('Repair +0.1/s', 200, 5, 'repair'),
+  creditsHall: upgradeHall('Credits +10%', 200, 5, 'credits'),
+  experienceHall: upgradeHall('Experience +3%', 900, 5, 'experience'),
+  pickupHall: upgradeHall('Pickup +25%', 300, 2, 'pickup'),
+  cooldownHall: upgradeHall('Cooldown -2.5%', 900, 2, 'cooldown'),
+  blastHall: upgradeHall('Blast +5%', 300, 2, 'blast'),
+  speedHall: upgradeHall('Speed +5%', 600, 2, 'speed'),
+};
 export type Kind = keyof typeof KINDS;
 
-export interface Building { id: number; kind: Kind; x: number; z: number; rank: number; spent: number; area: Circle }
+export interface Building { id: number; kind: Kind; x: number; z: number; rank: number; spent: number; area: Circle; health: number }
+
+/** The rank of each run bonus a saved base gives. */
+export function perks(buildings: readonly { kind: Kind; rank: number }[]): Partial<Record<Perk, number>> {
+  const out: Partial<Record<Perk, number>> = {};
+  for (const b of buildings) { const perk = KINDS[b.kind].perk; if (perk) out[perk] = b.rank; }
+  return out;
+}
 
 export const harvesterCount = (rank: number): number => (rank >= 5 ? 3 : rank >= 3 ? 2 : 1);
 export const loadValue = (rank: number): number => Math.round(LOAD * (1 + 0.15 * (rank - 1)));
@@ -32,9 +59,9 @@ export class Base {
   constructor(readonly ground: Ground, readonly hq: { x: number; z: number }) {}
 
   /** Puts a saved building back, without paying for it again. */
-  restore(saved: { kind: Kind; x: number; z: number; rank: number; spent: number }): Building {
+  restore(saved: { kind: Kind; x: number; z: number; rank: number; spent: number; health?: number }): Building {
     const area = { x: saved.x, z: saved.z, r: KINDS[saved.kind].radius };
-    const building = { ...saved, id: this.nextId++, area };
+    const building = { health: KINDS[saved.kind].hp, ...saved, id: this.nextId++, area };
     this.ground.obstacles.push(area);
     this.buildings.push(building);
     return building;
@@ -47,6 +74,7 @@ export class Base {
 
   /** Why it can't go here, or null when it can. */
   refusal(kind: Kind, x: number, z: number): string | null {
+    if (KINDS[kind].perk && this.buildings.some((b) => b.kind === kind)) return 'You already have it.';
     if (this.credits < KINDS[kind].cost) return 'Not enough credits.';
     if (![this.hq, ...this.buildings].some((b) => Math.hypot(x - b.x, z - b.z) <= BUILD_RADIUS)) return 'Too far from your buildings.';
     return this.ground.isFree(x, z, KINDS[kind].radius) ? null : 'Something is in the way.';
@@ -56,18 +84,39 @@ export class Base {
     if (this.refusal(kind, x, z)) return null;
     const { cost, radius } = KINDS[kind];
     const area = { x, z, r: radius };
-    const building = { id: this.nextId++, kind, x, z, rank: 1, spent: cost, area };
+    const building = { id: this.nextId++, kind, x, z, rank: 1, spent: cost, area, health: KINDS[kind].hp };
     this.credits -= cost;
     this.ground.obstacles.push(area);
     this.buildings.push(building);
     return building;
   }
 
-  upgradePrice(b: Building): number { return Math.round(KINDS[b.kind].cost * 0.5 * b.rank); }
+  upgradePrice(b: Building): number {
+    const { cost, perk } = KINDS[b.kind];
+    return Math.round(perk ? cost * (b.rank + 1) : cost * 0.5 * b.rank);
+  }
+  maxRank(b: Building): number { return KINDS[b.kind].ranks ?? MAX_RANK; }
+
+  /** 1 credit per 4 hit points. */
+  repairPrice(b: Building): number { return Math.ceil((KINDS[b.kind].hp - b.health) / 4); }
+  repair(b: Building): boolean {
+    const price = this.repairPrice(b);
+    if (!price || this.credits < price) return false;
+    this.credits -= price; b.health = KINDS[b.kind].hp;
+    return true;
+  }
+
+  /** Lost to raiders: nothing back, and its ranks go with it. */
+  destroy(b: Building): void {
+    const i = this.buildings.indexOf(b);
+    if (i < 0) return;
+    this.buildings.splice(i, 1);
+    this.ground.obstacles.splice(this.ground.obstacles.indexOf(b.area), 1);
+  }
 
   upgrade(b: Building): boolean {
     const price = this.upgradePrice(b);
-    if (b.rank >= MAX_RANK || this.credits < price) return false;
+    if (b.rank >= this.maxRank(b) || this.credits < price) return false;
     this.credits -= price; b.spent += price; b.rank++;
     return true;
   }

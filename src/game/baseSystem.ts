@@ -1,8 +1,9 @@
 import { MeshRenderer, Transform, quatYaw } from '@engine/index';
 import type { Entity, MeshData, Scene, System, Vec3 } from '@engine/index';
-import { Base, KINDS, MAX_RANK, harvesterCount, loadValue } from './base';
+import { Base, KINDS, harvesterCount, loadValue } from './base';
+import { Raids } from './raid';
 import type { Building, Kind } from './base';
-import { BUILDING_NAMES, canBuild } from './progression';
+import { buildingName, canBuild } from './progression';
 import type { FactionId, Save } from './progression';
 import { writeSave } from './storage';
 import type { Ground, Point } from './ground';
@@ -14,6 +15,7 @@ const HARVESTER_RADIUS = 0.5;
 export interface BaseArt {
   place: (mesh: MeshData, position: Vec3) => Entity;
   buildings: Record<Kind, MeshData>;
+  raider: MeshData;
   harvester: MeshData;
   /** Shown under the pointer while placing, and under the selected building. */
   cursor: Entity;
@@ -38,6 +40,10 @@ export class BaseSystem implements System {
   private readonly buildButtons = new Map<Kind, HTMLButtonElement>();
   private readonly upgradeButton = document.createElement('button');
   private readonly sellButton = document.createElement('button');
+  private readonly repairButton = document.createElement('button');
+  private readonly raids = new Raids();
+  private raiderEntities: Entity[] = [];
+  private news = { text: '', left: 0 };
 
   constructor(private readonly ground: Ground, private readonly ore: Point[], private readonly art: BaseArt, private readonly save: Save, private readonly faction: FactionId) {}
 
@@ -49,14 +55,14 @@ export class BaseSystem implements System {
       b.className = 'card';
       const price = document.createElement('small');
       price.textContent = String(KINDS[kind].cost);
-      b.append(BUILDING_NAMES[this.faction][kind], price);
+      b.append(buildingName(this.faction, kind), price);
       b.hidden = !canBuild(this.save, kind);
       b.disabled = true;
       this.buildButtons.set(kind, b);
-      this.el(kind === 'gunPost' || kind === 'beamTower' ? '#tab-defences' : '#tab-structures').append(b);
+      this.el(KINDS[kind].dps ? '#tab-defences' : KINDS[kind].perk ? '#tab-upgrades' : '#tab-structures').append(b);
     }
-    this.el('#selection').append(this.info, button(this.upgradeButton, () => this.upgrade()), button(this.sellButton, () => this.sell()));
-    this.upgradeButton.hidden = this.sellButton.hidden = true;
+    this.el('#selection').append(this.info, button(this.upgradeButton, () => this.upgrade()), button(this.sellButton, () => this.sell()), button(this.repairButton, () => { if (this.selected && this.base!.repair(this.selected)) this.store(); }));
+    this.upgradeButton.hidden = this.sellButton.hidden = this.repairButton.hidden = true;
     window.addEventListener('pagehide', this.store);
   }
 
@@ -66,7 +72,7 @@ export class BaseSystem implements System {
   private readonly store = (): void => {
     const base = this.base;
     if (!base) return;
-    this.save.base = { ...base.hq, buildings: base.buildings.map(({ kind, x, z, rank, spent }) => ({ kind, x, z, rank, spent })) };
+    this.save.base = { ...base.hq, buildings: base.buildings.map(({ kind, x, z, rank, spent, health }) => ({ kind, x, z, rank, spent, health })) };
     writeSave(this.save);
   };
 
@@ -103,6 +109,27 @@ export class BaseSystem implements System {
 
   fixedUpdate(dt: number): void {
     for (const truck of this.trucks) this.drive(truck, dt);
+    if (this.base) this.raid(dt);
+  }
+
+  private raid(dt: number): void {
+    this.news.left -= dt;
+    const { message, lost } = this.raids.step(dt, this.base!, this.ground.half);
+    if (message) { this.news = { text: message, left: 6 }; this.el('#alert').textContent = message; }
+    else if (this.news.left <= 0 && this.news.text) { this.news.text = ''; this.el('#alert').textContent = ''; }
+    for (const b of lost) this.remove(b);
+    if (lost.length || message) this.store();
+
+    const world = this.scene.world, raiders = this.raids.raiders;
+    while (this.raiderEntities.length < raiders.length) this.raiderEntities.push(this.art.place(this.art.raider, [0, 0, 0]));
+    while (this.raiderEntities.length > raiders.length) world.destroy(this.raiderEntities.pop()!);
+    raiders.forEach((r, i) => {
+      const t = world.get(this.raiderEntities[i]!, Transform);
+      if (!t) return;
+      // A defence firing on it shows as a hop.
+      const hit = this.raids.bolts.some((b) => Math.hypot(b.tx - r.x, b.tz - r.z) < 0.6);
+      t.position = [r.x, hit ? 0.25 : 0, r.z]; t.teleported = true;
+    });
   }
 
   private pointerOnGround(): Point {
@@ -134,11 +161,16 @@ export class BaseSystem implements System {
     const b = this.selected;
     if (!b) return;
     this.base!.sell(b);
+    this.remove(b);
+  }
+
+  /** Takes a building that is gone off the screen. */
+  private remove(b: Building): void {
     this.scene.world.destroy(this.entities.get(b.id)!);
     this.entities.delete(b.id);
     for (const t of this.trucks) if (t.home === b) this.scene.world.destroy(t.entity);
     this.trucks = this.trucks.filter((t) => t.home !== b);
-    this.selected = null;
+    if (this.selected === b) this.selected = null;
     this.reroute();
     this.store();
   }
@@ -225,17 +257,19 @@ export class BaseSystem implements System {
   private showPanel(): void {
     const base = this.base!, s = this.selected;
     this.showMoney();
-    const picked = s ? `${BUILDING_NAMES[this.faction][s.kind]}, rank ${s.rank}` : '';
+    const picked = s ? `${buildingName(this.faction, s.kind)}, rank ${s.rank}, ${Math.ceil(s.health)}/${KINDS[s.kind].hp} HP` : '';
     const text = this.message || picked;
-    const key = `${text}|${s?.id}|${base.credits}`;
+    const key = `${text}|${s?.id}|${s?.rank}|${base.credits}|${base.buildings.length}`;
     if (key === this.shown) return;
     this.shown = key;
     this.info.textContent = text;
-    for (const [kind, b] of this.buildButtons) b.disabled = base.credits < KINDS[kind].cost;
+    for (const [kind, b] of this.buildButtons) b.disabled = base.credits < KINDS[kind].cost || (!!KINDS[kind].perk && base.buildings.some((x) => x.kind === kind));
     this.upgradeButton.hidden = this.sellButton.hidden = !s;
+    this.repairButton.hidden = !s || !base.repairPrice(s);
     if (!s) return;
-    this.upgradeButton.textContent = s.rank >= MAX_RANK ? 'Top rank' : `Upgrade ${base.upgradePrice(s)}`;
-    this.upgradeButton.disabled = s.rank >= MAX_RANK || base.credits < base.upgradePrice(s);
+    this.repairButton.textContent = `Repair ${base.repairPrice(s)}`;
+    this.upgradeButton.textContent = s.rank >= base.maxRank(s) ? 'Top rank' : `Upgrade ${base.upgradePrice(s)}`;
+    this.upgradeButton.disabled = s.rank >= base.maxRank(s) || base.credits < base.upgradePrice(s);
     this.sellButton.textContent = `Sell +${base.saleValue(s)}`;
   }
 }

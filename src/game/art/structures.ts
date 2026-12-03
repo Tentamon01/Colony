@@ -114,6 +114,34 @@ export function beamTower(ACCENT: number): MeshData {
   return merge(p);
 }
 
+export function missileBattery(ACCENT: number): MeshData {
+  const p = [drum(DARK, 0.95, 0.9, 0.2, 0, 0, 0), drum(STEEL, 0.4, 0.35, 0.5, 0, 0.2, 0), block(HULL, 0.9, 0.6, 0.9, 0, 1, 0)];
+  for (const x of [-0.25, 0.25]) for (const z of [-0.25, 0.25]) p.push(drum(DARK, 0.14, 0.14, 0.12, x, 1.3, z, 8), drum(ACCENT, 0.1, 0, 0.3, x, 1.4, z, 8));
+  return merge(p);
+}
+
+export function lightningTower(ACCENT: number): MeshData {
+  const p = [drum(DARK, 0.95, 0.9, 0.2, 0, 0, 0), drum(STEEL, 0.2, 0.12, 2.2, 0, 0.2, 0, 8), ball(0xbfe8ff, 0.28, 0, 2.55, 0)];
+  for (const y of [0.9, 1.4, 1.9, 2.2]) p.push(drum(ACCENT, 0.5 - y * 0.1, 0.5 - y * 0.1, 0.07, 0, y, 0));
+  return merge(p);
+}
+
+export function gatling(ACCENT: number): MeshData {
+  const p = [drum(DARK, 0.95, 0.9, 0.2, 0, 0, 0), drum(HULL, 0.6, 0.5, 0.6, 0, 0.2, 0), block(ACCENT, 0.6, 0.35, 0.6, -0.1, 0.97, 0)];
+  for (let i = 0; i < 6; i++) p.push(pipe(DARK, 0.04, 1, 'x', 0.55, 1 + Math.sin(i * 1.05) * 0.13, Math.cos(i * 1.05) * 0.13, 6));
+  return merge(p);
+}
+
+/** The upgrade buildings share a hall; the sign on the roof tells them apart. */
+export function hall(ACCENT: number, sign: number, height: number): MeshData {
+  return merge([drum(DARK, 1.15, 1.1, 0.14, 0, 0, 0, 16), block(HULL, 1.4, 0.8, 1.2, 0, 0.54, 0), block(ACCENT, 1.44, 0.1, 1.24, 0, 0.85, 0),
+    block(DARK, 0.4, 0.5, 0.05, 0, 0.39, 0.62), drum(sign, 0.3, 0.05, height, 0, 0.94, 0, 6)]);
+}
+
+export function raider(color: number): MeshData {
+  return merge([block(color, 0.7, 0.4, 0.5, 0, 0.5, 0), ball(0xffd24a, 0.14, 0.35, 0.62, 0), block(DARK, 0.15, 0.35, 0.6, -0.2, 0.17, 0), block(DARK, 0.15, 0.35, 0.6, 0.2, 0.17, 0)]);
+}
+
 export function harvester(ACCENT: number): MeshData {
   const p = [block(DARK, 1, 0.2, 0.7, 0, 0.25, 0), block(ACCENT, 0.55, 0.35, 0.66, -0.18, 0.52, 0), block(HULL, 0.36, 0.45, 0.6, 0.35, 0.57, 0), block(GLASS, 0.04, 0.16, 0.5, 0.54, 0.65, 0)];
   for (const x of [-0.32, 0.32]) for (const z of [-0.4, 0.4]) p.push(pipe(DARK, 0.2, 0.18, 'z', x, 0.2, z, 10));
