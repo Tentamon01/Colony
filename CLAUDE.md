@@ -10,4 +10,4 @@ An original game. Read `docs/design.md` first: it holds the systems, mechanics a
   (`D:\program files (x86)\steam\steamapps\common\Aseprite\Aseprite.exe`).
 - Earlier original prototype, for reference: `G:\GitHub\Survivor`.
 - State: command vehicle drive-and-deploy works in `src/game` (`npm run dev`, port 5187); including first-launch username,
-  faction and map choice, and first base building (`base.ts`), saved progression, goals and faction rosters (`progression.ts`; names and numbers are placeholders). A first Survivor run (`survivor/`) records runs and pays credits. Ask before downloading packages (`npm install`). Don't push without permission.
+  faction and map choice, and first base building (`base.ts`), saved progression, goals and faction rosters (`progression.ts`; names and numbers are placeholders). A first Survivor run (`survivor/`) records runs and pays credits. The game starts in the base; Survivor is entered from inside it (user's rule: no base/Survivor choice at start). Ask before downloading packages (`npm install`). Don't push without permission.

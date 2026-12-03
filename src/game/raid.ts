@@ -2,7 +2,7 @@
 import { KINDS } from './base.ts';
 import type { Base, Building } from './base';
 
-const RAIDER = { health: 50, speed: 2, damage: 4 };
+const RAIDER = { health: 40, speed: 2, damage: 3 };
 const PLUNDER = 0.1;
 
 export interface Raider { x: number; z: number; health: number }
@@ -21,7 +21,7 @@ export class Raids {
 
   start(base: Base, half: number): void {
     const angle = this.random() * Math.PI * 2;
-    const count = Math.min(30, 4 + base.buildings.length * 2);
+    const count = Math.min(30, 3 + base.buildings.length);
     for (let i = 0; i < count; i++) {
       const a = angle + (this.random() - 0.5) * 0.6, d = half - 1 - this.random() * 3;
       this.raiders.push({ x: Math.cos(a) * d, z: Math.sin(a) * d, health: RAIDER.health });

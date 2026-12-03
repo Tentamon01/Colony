@@ -17,6 +17,10 @@ export function runSetup(save: Save, faction: FactionId): Promise<{ unit: number
         b.addEventListener('click', () => resolve(value));
         return b;
       }));
+      // Leaving: a reload goes back to the base.
+      const back = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Back to base' });
+      back.addEventListener('click', () => location.reload());
+      menu.append(back);
       menu.hidden = false;
     });
   return (async () => {

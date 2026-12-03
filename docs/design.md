@@ -12,6 +12,7 @@ content. Names here are plain placeholders to be replaced with the new game's ow
   right-click move, orders Stay / Scout / Patrol (checkpoints) / Auto; units walk around buildings.
 
 ## First launch
+The game always starts in base mode; Survivor is entered from within it (no mode choice at start).
 Username (2-24 characters) -> choose a faction -> choose one of five small maps -> drive the
 command vehicle anywhere and deploy it (E, button, or click it again) into the headquarters.
 No troops or raids before that. A new player has only the command vehicle (which becomes the

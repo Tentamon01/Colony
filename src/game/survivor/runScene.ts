@@ -130,7 +130,7 @@ export class RunScene extends Scene {
         `Earned ${this.save.credits - before} credits (now ${this.save.credits})`,
         ...done.map((g) => `Goal done: ${g.hint}`),
         ...(done.some((g) => g.unlocks.includes('building:beamTower')) && canBuild(this.save, 'beamTower') ? ['New building unlocked.'] : []),
-      ], [['Back to menu', () => location.reload()]]);
+      ], [['Back to base', () => location.reload()]]);
     };
     const resume = () => { paused = false; overlay.hidden = true; };
     const buildMenu = () => {

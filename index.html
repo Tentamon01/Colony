@@ -9,21 +9,11 @@
 <body>
   <canvas id="game" tabindex="0"></canvas>
 
-  <main id="title" hidden>
-    <h1>COLONY</h1>
-    <p>Build your base, then send your unit out to survive the waves.</p>
-    <div class="modes">
-      <button id="playBase" class="mode primary" type="button"><b>Base</b><span>Land, deploy your headquarters and build.</span></button>
-      <button id="playSurvivor" class="mode" type="button"><b>Survivor</b><span>Ten minutes against the waves. Earn credits.</span></button>
-    </div>
-    <p id="profile"></p>
-    <button id="restart" type="button" hidden>Start over</button>
-  </main>
-
   <div id="menu" hidden></div>
 
   <aside id="panel" hidden>
-    <header><span id="who"></span><button id="toTitle" type="button">Menu</button></header>
+    <header><span id="who"></span></header>
+    <button id="playSurvivor" type="button">Survivor ▶</button>
     <div id="credits"></div>
     <div id="power"><div id="powerFill"></div><span id="powerText"></span></div>
     <nav id="tabs">
@@ -38,6 +28,7 @@
     <div id="orders" hidden></div>
     <div id="selection"></div>
     <canvas id="minimap" width="240" height="240" aria-label="Map"></canvas>
+    <footer><label><input id="peaceful" type="checkbox"> Peaceful (no raids)</label><button id="restart" type="button">Start over</button></footer>
   </aside>
 
   <div id="runHud" hidden><div class="bar"><div id="healthFill"></div></div><div class="bar thin"><div id="xpFill"></div></div><span id="runText"></span><strong id="notice"></strong></div>

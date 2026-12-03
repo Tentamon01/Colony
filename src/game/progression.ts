@@ -38,6 +38,8 @@ export interface Save {
   recruited: string[];
   /** Discovered ground of the base map. */
   seen?: string;
+  /** No raids. */
+  peaceful?: boolean;
   goals: string[];
   records: Records;
 }

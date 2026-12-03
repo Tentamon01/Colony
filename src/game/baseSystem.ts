@@ -1,5 +1,6 @@
 import { MeshRenderer, Transform, quatYaw } from '@engine/index';
 import type { Entity, MeshData, Scene, System, Vec3 } from '@engine/index';
+import { announce } from './announce';
 import { Base, KINDS, harvesterCount, loadValue } from './base';
 import type { Fog } from './fog';
 import { Raids } from './raid';
@@ -116,7 +117,7 @@ export class BaseSystem implements System {
   fixedUpdate(dt: number): void {
     for (const truck of this.trucks) this.drive(truck, dt);
     if (!this.base) return;
-    this.raid(dt);
+    if (!this.save.peaceful || this.raids.active) this.raid(dt);
     this.fog.reveal(this.base.hq.x, this.base.hq.z, 12);
     for (const b of this.base.buildings) this.fog.reveal(b.x, b.z, 9);
   }
@@ -124,7 +125,7 @@ export class BaseSystem implements System {
   private raid(dt: number): void {
     this.news.left -= dt;
     const { message, lost } = this.raids.step(dt, this.base!, this.ground.half);
-    if (message) { this.news = { text: message, left: 6 }; this.el('#alert').textContent = message; }
+    if (message) { this.news = { text: message, left: 6 }; this.el('#alert').textContent = message; announce(message); }
     else if (this.news.left <= 0 && this.news.text) { this.news.text = ''; this.el('#alert').textContent = ''; }
     for (const b of lost) this.remove(b);
     if (lost.length || message) this.store();
@@ -155,6 +156,7 @@ export class BaseSystem implements System {
     const building = base.build(kind, at.x, at.z)!;
     this.entities.set(building.id, this.art.place(this.art.buildings[kind], [at.x, 0, at.z]));
     this.placing = null; this.message = '';
+    announce(`${buildingName(this.faction, kind)} ready`);
     this.crew(building);
     this.reroute();
     this.store();
