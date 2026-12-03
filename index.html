@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Colony</title>
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #000; }
+    #hud { position: fixed; left: 12px; bottom: 12px; display: flex; gap: 12px; align-items: center; color: #e8e4d8; font: 14px monospace; text-shadow: 0 1px 2px #000; }
+    #deploy { font: inherit; padding: 6px 14px; cursor: pointer; }
+    canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated; outline: none; }
+  </style>
+</head>
+<body>
+  <canvas id="game" tabindex="0"></canvas>
+  <div id="hud"><button id="deploy" type="button" hidden>Deploy (E)</button><span id="status"></span></div>
+  <script type="module" src="/src/game/main.ts"></script>
+</body>
+</html>
