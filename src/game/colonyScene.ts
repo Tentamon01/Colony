@@ -4,13 +4,17 @@ import {
 } from '@engine/index';
 import type { MeshData, Vec3 } from '@engine/index';
 import { ARMIES, enemyFaction } from './survivor/stages';
-import { beamTower, commandVehicle, gatling, gunPost, hall, harvester, headquarters, lightningTower, missileBattery, powerPlant, raider, refinery, selectionRing } from './art/structures';
+import { barracks, beamTower, commandVehicle, gatling, gunPost, hall, harvester, headquarters, lightningTower, missileBattery, powerPlant, raider, refinery, selectionRing } from './art/structures';
 import { crystals, pebbles, rock, terrain } from './art/terrain';
 import type { Profile } from './profile';
 import type { Save } from './progression';
 import { BaseSystem } from './baseSystem';
 import { CameraSystem } from './cameraSystem';
 import { MinimapSystem } from './minimapSystem';
+import { Fog } from './fog';
+import { fogTiles } from './fogTiles';
+import { TroopSystem } from './troopSystem';
+import { playerModel } from './survivor/models';
 import { CommandSystem } from './commandSystem';
 import { Ground } from './ground';
 import type { Circle } from './ground';
@@ -71,13 +75,15 @@ export class ColonyScene extends Scene {
 
     this.addSystem(new RenderSystem());
     const ground = new Ground(HALF, obstacles);
+    const fog = new Fog(HALF, this.save.seen);
+    fog.reveal(0, 0, 11);
     const cursor = place(selectionRing(0xfff2b0, 1), [0, 0.2, 0]);
     this.world.get(cursor, MeshRenderer)!.visible = false;
     const baseSystem = new BaseSystem(ground, ore, {
       place,
       buildings: {
         power: powerPlant(faction.accent), refinery: refinery(faction.accent), gunPost: gunPost(faction.accent), beamTower: beamTower(faction.accent),
-        missileBattery: missileBattery(faction.accent), lightningTower: lightningTower(faction.accent), gatling: gatling(faction.accent),
+        missileBattery: missileBattery(faction.accent), lightningTower: lightningTower(faction.accent), gatling: gatling(faction.accent), barracks: barracks(faction.accent),
         damageHall: hall(faction.accent, 0xd8463a, 1), healthHall: hall(faction.accent, 0x4fbf5f, 0.8), armourHall: hall(faction.accent, 0x8d97a8, 0.5),
         repairHall: hall(faction.accent, 0xffd24a, 0.6), creditsHall: hall(faction.accent, 0xe8b830, 1.2), experienceHall: hall(faction.accent, 0x56d6c9, 1.1),
         pickupHall: hall(faction.accent, 0xc66ad8, 0.9), cooldownHall: hall(faction.accent, 0x5a8fe0, 1.3), blastHall: hall(faction.accent, 0xf07a2a, 0.7), speedHall: hall(faction.accent, 0xf4f4f4, 1.4),
@@ -85,13 +91,26 @@ export class ColonyScene extends Scene {
       raider: raider(ARMIES[enemyFaction(faction.id, 1)].color),
       harvester: harvester(faction.accent),
       cursor,
-    }, this.save, faction.id);
+    }, this.save, faction.id, fog);
     // Before the command system, so that the click that deploys does not also select in the base.
     this.addSystem(baseSystem);
     const command = new CommandSystem(ground, { vehicle, ring, marker, headquarters: base }, (x, z) => baseSystem.start(x, z));
     this.addSystem(command);
     if (this.save.base) command.restore(this.save.base.x, this.save.base.z);
     const camera = this.addSystem(new CameraSystem(HALF - 6));
-    this.addSystem(new MinimapSystem(ground, ore, vehicle, () => camera.centre, (x, z) => camera.look(x, z), () => baseSystem.lowPower));
+    this.addSystem(new MinimapSystem(ground, ore, vehicle, () => camera.centre, (x, z) => camera.look(x, z), () => baseSystem.lowPower, fog));
+    this.addSystem(new TroopSystem(ground, fog, baseSystem, {
+      place, ring: selectionRing(0x7cf0a0, 0.6),
+      models: { guard: playerModel(false, faction.accent), scout: playerModel(true, faction.accent) },
+    }));
+    const paintFog = fogTiles(this.world, r, fog);
+    this.addSystem({
+      name: 'fog',
+      update: () => {
+        const t = this.world.get(vehicle, Transform)!;
+        if (this.world.get(vehicle, MeshRenderer)!.visible) fog.reveal(t.position[0], t.position[2], 9);
+        paintFog();
+      },
+    });
   }
 }

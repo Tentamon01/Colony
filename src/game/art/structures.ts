@@ -138,6 +138,11 @@ export function hall(ACCENT: number, sign: number, height: number): MeshData {
     block(DARK, 0.4, 0.5, 0.05, 0, 0.39, 0.62), drum(sign, 0.3, 0.05, height, 0, 0.94, 0, 6)]);
 }
 
+export function barracks(ACCENT: number): MeshData {
+  return merge([drum(DARK, 1.45, 1.4, 0.14, 0, 0, 0, 20), block(PANEL, 2, 0.7, 1.2, 0, 0.49, 0), block(HULL, 1.9, 0.25, 0.9, 0, 0.95, 0), block(ACCENT, 2.04, 0.1, 1.24, 0, 0.75, 0),
+    block(DARK, 0.45, 0.55, 0.05, 0, 0.42, 0.61), drum(STEEL, 0.05, 0.05, 1.3, -0.9, 0.8, -0.5, 6), block(ACCENT, 0.5, 0.3, 0.04, -0.65, 1.9, -0.5)]);
+}
+
 export function raider(color: number): MeshData {
   return merge([block(color, 0.7, 0.4, 0.5, 0, 0.5, 0), ball(0xffd24a, 0.14, 0.35, 0.62, 0), block(DARK, 0.15, 0.35, 0.6, -0.2, 0.17, 0), block(DARK, 0.15, 0.35, 0.6, 0.2, 0.17, 0)]);
 }

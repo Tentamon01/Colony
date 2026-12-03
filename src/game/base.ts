@@ -26,6 +26,7 @@ export const KINDS = {
   missileBattery: { name: 'Missile battery', cost: 1000, power: 50, radius: 1, hp: 800, range: 8, dps: 22 } as Spec,
   lightningTower: { name: 'Lightning tower', cost: 1500, power: 75, radius: 1, hp: 700, range: 6.5, dps: 45 } as Spec,
   gatling: { name: 'Gatling', cost: 700, power: 25, radius: 1, hp: 800, range: 6, dps: 22 } as Spec,
+  barracks: { name: 'Barracks', cost: 800, power: 10, radius: 1.5, hp: 800 } as Spec,
   damageHall: upgradeHall('Damage +5%', 200, 5, 'damage'),
   healthHall: upgradeHall('Health +10%', 200, 3, 'health'),
   armourHall: upgradeHall('Armour +1', 600, 3, 'armour'),

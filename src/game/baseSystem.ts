@@ -1,6 +1,7 @@
 import { MeshRenderer, Transform, quatYaw } from '@engine/index';
 import type { Entity, MeshData, Scene, System, Vec3 } from '@engine/index';
 import { Base, KINDS, harvesterCount, loadValue } from './base';
+import type { Fog } from './fog';
 import { Raids } from './raid';
 import type { Building, Kind } from './base';
 import { buildingName, canBuild } from './progression';
@@ -45,7 +46,7 @@ export class BaseSystem implements System {
   private raiderEntities: Entity[] = [];
   private news = { text: '', left: 0 };
 
-  constructor(private readonly ground: Ground, private readonly ore: Point[], private readonly art: BaseArt, private readonly save: Save, private readonly faction: FactionId) {}
+  constructor(private readonly ground: Ground, private readonly ore: Point[], private readonly art: BaseArt, private readonly save: Save, private readonly faction: FactionId, private readonly fog: Fog) {}
 
   init(scene: Scene): void {
     this.scene = scene;
@@ -73,8 +74,13 @@ export class BaseSystem implements System {
     const base = this.base;
     if (!base) return;
     this.save.base = { ...base.hq, buildings: base.buildings.map(({ kind, x, z, rank, spent, health }) => ({ kind, x, z, rank, spent, health })) };
+    this.save.seen = this.fog.encode();
     writeSave(this.save);
   };
+
+  get current(): Base | null { return this.base; }
+  get raiders() { return this.raids.raiders; }
+  get isPlacing(): boolean { return !!this.placing; }
 
   /** Called when the headquarters is deployed: the base starts here. */
   start(x: number, z: number): void {
@@ -109,7 +115,10 @@ export class BaseSystem implements System {
 
   fixedUpdate(dt: number): void {
     for (const truck of this.trucks) this.drive(truck, dt);
-    if (this.base) this.raid(dt);
+    if (!this.base) return;
+    this.raid(dt);
+    this.fog.reveal(this.base.hq.x, this.base.hq.z, 12);
+    for (const b of this.base.buildings) this.fog.reveal(b.x, b.z, 9);
   }
 
   private raid(dt: number): void {
@@ -210,7 +219,8 @@ export class BaseSystem implements System {
       // Look for a way again only now and then: it costs.
       truck.wait -= dt;
       if (truck.wait > 0) return;
-      const nearest = [...this.ore].sort((a, b) => Math.hypot(a.x - truck.home.x, a.z - truck.home.z) - Math.hypot(b.x - truck.home.x, b.z - truck.home.z));
+      // Only discovered deposits are mined.
+      const nearest = this.ore.filter((o) => this.fog.isSeen(o.x, o.z)).sort((a, b) => Math.hypot(a.x - truck.home.x, a.z - truck.home.z) - Math.hypot(b.x - truck.home.x, b.z - truck.home.z));
       const goals = truck.state === 'toOre' ? nearest.map((o) => this.beside(o, 1.4)) : [this.beside(truck.home, truck.home.area.r)];
       for (const goal of goals) {
         truck.path = this.ground.findPath(from, goal, HARVESTER_RADIUS);

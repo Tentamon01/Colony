@@ -5,6 +5,8 @@ import {
 import type { InstancedMeshData, MeshData, Quat, Vec3 } from '@engine/index';
 import { gunPost, harvester, refinery, selectionRing } from '../art/structures';
 import { crystals, pebbles, rock, terrain } from '../art/terrain';
+import { Fog } from '../fog';
+import { fogTiles } from '../fogTiles';
 import { perks } from '../base';
 import type { Circle } from '../ground';
 import type { Profile } from '../profile';
@@ -160,6 +162,9 @@ export class RunScene extends Scene {
       if ((m.count + 1) * 16 <= m.transforms.length) setInstance(m, m.count, position, rotation, scale);
     };
 
+    const fog = new Fog(HALF);
+    const paintFog = fogTiles(this.world, r, fog);
+
     this.addSystem({
       name: 'run',
       fixedUpdate: (dt) => {
@@ -175,6 +180,8 @@ export class RunScene extends Scene {
         }
 
         const p = sim.player;
+        fog.reveal(p.x, p.z, 13);
+        paintFog();
         const t = this.world.get(player, Transform)!;
         t.position = [p.x, 0, p.z]; t.rotation = quatYaw(p.facing); t.teleported = true;
         const a = this.world.get(aura, Transform)!;

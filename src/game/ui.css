@@ -48,3 +48,6 @@ body.playing #hud { left: 276px; }
 #overlay { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; background: #000a; text-align: center; padding: 16px; }
 #overlay p { margin: 0; }
 #overlay button { min-width: 280px; padding: 10px; }
+#orders { display: grid; grid-template-columns: repeat(4, 1fr); gap: 2px; }
+#orders button { padding: 4px 0; }
+#dragBox { position: fixed; border: 1px solid #7cf0a0; background: #7cf0a022; pointer-events: none; }

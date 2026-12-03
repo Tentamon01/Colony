@@ -1,5 +1,6 @@
 import { MeshRenderer, Transform } from '@engine/index';
 import type { Entity, Scene, System } from '@engine/index';
+import type { Fog } from './fog';
 import type { Ground, Point } from './ground';
 
 /** The map in the panel. A click moves the camera there. It goes dark when power runs short. */
@@ -11,7 +12,7 @@ export class MinimapSystem implements System {
 
   constructor(
     private readonly ground: Ground, private readonly ore: Point[], private readonly vehicle: Entity,
-    private readonly view: () => Point, look: (x: number, z: number) => void, private readonly dark: () => boolean,
+    private readonly view: () => Point, look: (x: number, z: number) => void, private readonly dark: () => boolean, private readonly fog: Fog,
   ) {
     this.onClick = (e) => {
       const r = this.canvas.getBoundingClientRect();
@@ -47,6 +48,10 @@ export class MinimapSystem implements System {
       const p = this.scene.world.get(this.vehicle, Transform)!.position;
       dot(p[0], p[2], 1, '#e09a2c');
     }
+    // Undiscovered ground is black here too.
+    g.fillStyle = '#000';
+    const cell = this.fog.cell * scale;
+    this.fog.seen.forEach((seen, i) => { if (!seen) g.fillRect((i % this.fog.size) * cell, Math.floor(i / this.fog.size) * cell, cell + 0.5, cell + 0.5); });
     const v = this.view();
     g.strokeStyle = '#e8e4d8';
     g.strokeRect((v.x + this.ground.half - 8) * scale, (v.z + this.ground.half - 8) * scale, 16 * scale, 16 * scale);

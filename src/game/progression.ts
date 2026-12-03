@@ -23,9 +23,9 @@ export const UNITS: Unit[] = [
 /** Each faction's own buildings. The rules of a job are the same for all; no faction can build another's. */
 type Core = Exclude<Kind, `${Perk}Hall`>;
 const CORE_NAMES: Record<FactionId, Record<Core, string>> = {
-  amber: { power: 'Boiler House', refinery: 'Smelter', gunPost: 'Rivet Post', beamTower: 'Cutting Tower', missileBattery: 'Slag Mortar', lightningTower: 'Arc Furnace', gatling: 'Nail Drum' },
-  teal: { power: 'Tide Cell', refinery: 'Separator', gunPost: 'Watch Post', beamTower: 'Prism Mast', missileBattery: 'Dart Cradle', lightningTower: 'Storm Mast', gatling: 'Repeater' },
-  violet: { power: 'Dynamo Hall', refinery: 'Crush Works', gunPost: 'Picket Nest', beamTower: 'Flare Spire', missileBattery: 'Rocket Pit', lightningTower: 'Spark Pole', gatling: 'Chain Gunner' },
+  amber: { power: 'Boiler House', refinery: 'Smelter', gunPost: 'Rivet Post', beamTower: 'Cutting Tower', missileBattery: 'Slag Mortar', lightningTower: 'Arc Furnace', gatling: 'Nail Drum', barracks: 'Bunkhouse' },
+  teal: { power: 'Tide Cell', refinery: 'Separator', gunPost: 'Watch Post', beamTower: 'Prism Mast', missileBattery: 'Dart Cradle', lightningTower: 'Storm Mast', gatling: 'Repeater', barracks: 'Muster Hall' },
+  violet: { power: 'Dynamo Hall', refinery: 'Crush Works', gunPost: 'Picket Nest', beamTower: 'Flare Spire', missileBattery: 'Rocket Pit', lightningTower: 'Spark Pole', gatling: 'Chain Gunner', barracks: 'Lodge' },
 };
 
 export interface Records { bestTime: number; maxLevel: number; kills: number; wins: number; hardWins: number; supplyDrops: number; midBosses: number; refineries: number }
@@ -36,6 +36,8 @@ export interface Save {
   credits: number;
   base: { x: number; z: number; buildings: SavedBuilding[] } | null;
   recruited: string[];
+  /** Discovered ground of the base map. */
+  seen?: string;
   goals: string[];
   records: Records;
 }
@@ -65,7 +67,7 @@ export const GOALS: Goal[] = [
 
 export const buildingName = (faction: FactionId, kind: Kind): string => (CORE_NAMES[faction] as Partial<Record<Kind, string>>)[kind] ?? KINDS[kind].name;
 
-const START_BUILDINGS: Kind[] = ['power', 'refinery', 'gunPost'];
+const START_BUILDINGS: Kind[] = ['power', 'refinery', 'gunPost', 'barracks'];
 
 export const isUnlocked = (save: Save, unlock: string): boolean => GOALS.some((g) => save.goals.includes(g.id) && g.unlocks.includes(unlock));
 export const canBuild = (save: Save, kind: Kind): boolean => START_BUILDINGS.includes(kind) || !!KINDS[kind].perk || isUnlocked(save, `building:${kind}`);
