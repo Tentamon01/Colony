@@ -1,0 +1,27 @@
+<!doctype html>
+<meta charset="utf-8"><title>Model sets</title>
+<style>body{margin:0;padding:10px;background:#7d5a48;color:#fff;font:12px sans-serif}h2{margin:10px 0 4px}div{display:flex;flex-wrap:wrap;gap:4px}figure{margin:0;text-align:center;background:#0003;padding:2px;width:154px}canvas{width:150px;height:150px;image-rendering:pixelated}</style>
+<script type="module">
+  import { wornCameo } from '/src/game/cameo.ts';
+  import { factionBuilding, still } from '/src/game/art/buildings';
+  import { factionHq } from '/src/game/art/factionHq';
+  import { unitModel } from '/src/game/art/units';
+  import { KINDS } from '/src/game/base';
+  import { unitsOf, buildingName } from '/src/game/progression';
+  const q = new URLSearchParams(location.search);
+  for (const [id, name, accent] of [['teal', 'The Cinder Tribunal', 0x2fb5a6], ['violet', 'The Null Choir', 0x9a6fe0]]) {
+    if (q.get('f') && q.get('f') !== id) continue;
+    const items = [
+      ...unitsOf(id).map((u) => [u.name, unitModel(id, u.slot, accent)]),
+      ['Headquarters', still(factionHq(id, accent))],
+      ...Object.keys(KINDS).filter((k) => k !== 'hq').map((k) => [buildingName(id, k), still(factionBuilding(id, accent, k))]),
+    ];
+    const row = document.createElement('div');
+    for (const [label, mesh] of items) {
+      const f = document.createElement('figure');
+      f.append(wornCameo(mesh, label, 150), Object.assign(document.createElement('figcaption'), { textContent: label }));
+      row.append(f);
+    }
+    document.body.append(Object.assign(document.createElement('h2'), { textContent: name }), row);
+  }
+</script>

@@ -48,7 +48,7 @@ export class Raids {
     if (show) { this.boltWait = 0.25; this.bolts = []; }
     for (const b of base.buildings) {
       const spec = KINDS[b.kind];
-      if (!spec.dps || (short && spec.power)) continue;
+      if (!spec.dps || b.left || (short && spec.power)) continue;
       let target: Raider | null = null, best = spec.range!;
       for (const r of this.raiders) { const d = Math.hypot(r.x - b.x, r.z - b.z); if (d <= best && r.health > 0) { target = r; best = d; } }
       if (!target) continue;

@@ -11,7 +11,7 @@ function triangles(color: number, points: Vec3[]): MeshData {
 }
 
 /** A square rod from a to b. */
-function rod(color: number, a: Vec3, b: Vec3, thick: number): MeshData {
+export function rod(color: number, a: Vec3, b: Vec3, thick: number): MeshData {
   const d: Vec3 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
   const cross = (u: Vec3, v: Vec3): Vec3 => [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
   const unit = (v: Vec3): Vec3 => { const l = Math.hypot(...v) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };

@@ -7,6 +7,8 @@ export type Line =
   | 'hq-deployed' | 'low-power' | 'no-credits' | 'cannot-build' | 'unit-lost' | 'recruited' | 'goal-complete'
   | 'boss-incoming' | 'supply-drop' | 'storm' | 'nuke-warning' | 'run-won' | 'run-lost';
 
+import { settings } from './sound';
+
 let context: AudioContext | null = null;
 let playing: AudioBufferSourceNode | null = null;
 
@@ -23,7 +25,7 @@ export async function announce(line: Line): Promise<void> {
     const level = new DynamicsCompressorNode(context, { threshold: -22, ratio: 8 });
     playing?.stop();
     playing = new AudioBufferSourceNode(context, { buffer });
-    playing.connect(high).connect(low).connect(drive).connect(level).connect(context.destination);
+    playing.connect(high).connect(low).connect(drive).connect(level).connect(new GainNode(context, { gain: settings.master * settings.voice })).connect(context.destination);
     playing.start();
   } catch { /* A missing or unreadable file stays silent. */ }
 }

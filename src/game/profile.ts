@@ -1,8 +1,8 @@
 /** What the player chose on first launch. Names are placeholders. */
 export const FACTIONS = [
   { id: 'amber', name: 'Bastion Charter', accent: 0xe09a2c },
-  { id: 'teal', name: 'Cortex Assembly', accent: 0x2fb5a6 },
-  { id: 'violet', name: 'Veil Union', accent: 0x9a6fe0 },
+  { id: 'teal', name: 'The Cinder Tribunal', accent: 0x2fb5a6 },
+  { id: 'violet', name: 'The Null Choir', accent: 0x9a6fe0 },
 ] as const;
 
 /** `low` and `high` are the two main shades of the dust. */

@@ -5,8 +5,9 @@ import {
 import type { MeshData, Vec3 } from '@engine/index';
 import { ARMIES, enemyFaction } from './survivor/stages';
 import { weather } from './art/weather';
-import { mesh as dishMesh, plating, skin as skinned } from './art/surface';
-import { HQ_SKINS, factionHq } from './art/factionHq';
+import { mesh as dishMesh, grime, plating, skin as skinned } from './art/surface';
+import { smoothMeshes, unitMesh } from './art/smoothUnits';
+import { HQ_SKINS, factionHq, hqBody } from './art/factionHq';
 import { writeSave } from './storage';
 import { KINDS } from './base';
 import type { Kind } from './base';
@@ -24,18 +25,26 @@ import { MinimapSystem } from './minimapSystem';
 import { Fog } from './fog';
 import { fogTiles } from './fogTiles';
 import { TroopSystem } from './troopSystem';
-import { commandTruck, oreHauler, raiderModel, scoutModel, unitModel } from './art/units';
+import { commandTruck, oreHauler, raiderModel } from './art/units';
 import { CommandSystem } from './commandSystem';
 import { puppet, wear } from './puppet';
 import { Ground } from './ground';
 import { CLEAR, LAYOUTS } from './layouts';
 import type { Circle } from './ground';
+import { clearEffects } from './effects';
+import { buildingSites } from './sites';
+import { HQ_RADIUS } from './commandSystem';
+import type { Site } from './baseSystem';
+import type { Entity, Handle } from '@engine/index';
+import { sfx } from './sound';
 
 const HALF = 24;
 
 /** The first landing: bare ground, rocks and the command vehicle. */
 export class ColonyScene extends Scene {
   constructor(private readonly profile: Profile, private readonly save: Save) { super(); }
+
+  protected override onExit(): void { clearEffects(); }
 
   protected onEnter(): void {
     const r = this.engine.renderer;
@@ -54,9 +63,10 @@ export class ColonyScene extends Scene {
     place(pebbles(HALF, map), [0, 0, 0]);
     const unitSkin = r.createMaterial({ vertexColors: true, flatShading: true, map: plating(7), bumpScale: 0.015, roughness: 0.7, metalness: 0.2 });
     /** Places a soldier or vehicle in its plated skin. */
+    const smoothSkin = r.createMaterial({ vertexColors: true, map: grime(5), bumpScale: 0.01, roughness: 0.7, metalness: 0.25 });
     const placeUnit = (mesh: MeshData, position: Vec3) => {
       const e = place(mesh, position);
-      this.world.get(e, MeshRenderer)!.material = unitSkin;
+      this.world.get(e, MeshRenderer)!.material = smoothMeshes.has(mesh) ? smoothSkin : unitSkin;
       return e;
     };
     const vehicle = placeUnit(skinned(weather(commandTruck(faction.accent), 3, 0.5)), [0, 0, 0]);
@@ -77,6 +87,8 @@ export class ColonyScene extends Scene {
     let lit = false, spots: Vec3[] = [];
     let moving: { moves: Moving[]; smoke: Vec3[] } = { moves: [], smoke: [] }, hqParts: number[] = [];
     const skinMaterials = HQ_SKINS.map(({ plates }) => r.createMaterial({ vertexColors: true, flatShading: true, map: plating(plates), bumpScale: 0.03, roughness: 0.75, metalness: 0.15 }));
+    // The same plating on a headquarters made in Blender, over its rounded shading.
+    const roundedMaterials = HQ_SKINS.map(({ plates }) => r.createMaterial({ vertexColors: true, map: plating(plates), bumpScale: 0.03, roughness: 0.75, metalness: 0.15 }));
     /** Puts the headquarters on in a skin: its own mesh, plating and lamp places. */
     const wearSkin = (skin: number) => {
       const hq = factionHq(faction.id, faction.accent, skin);
@@ -87,9 +99,9 @@ export class ColonyScene extends Scene {
         m.geometry = r.createGeometry(mesh);
         this.world.get(entity, Transform)!.teleported = true;
       };
-      swap(base, skinned(merge([weather(hq.body, 5, wear), debris(2.5, 6)])));
+      swap(base, hqBody(hq, 5, wear, [debris(2.5, 6)]));
       swap(glow, hq.glow);
-      this.world.get(base, MeshRenderer)!.material = skinMaterials[skin]!;
+      this.world.get(base, MeshRenderer)!.material = (hq.smooth ? roundedMaterials : skinMaterials)[skin]!;
       spots = hq.lamps;
       moving = hq;
       lit = false;
@@ -176,12 +188,12 @@ export class ColonyScene extends Scene {
       return out;
     };
     // Each building is made once for each skin asked for.
-    const made = new Map<string, { body: MeshData; glow: MeshData; moves: Moving[]; smoke: Vec3[] }>();
+    const made = new Map<string, { body: MeshData; glow: MeshData; moves: Moving[]; smoke: Vec3[]; smooth?: boolean }>();
     const model = (kind: Kind, skin: number) => {
       let m = made.get(`${kind}:${skin}`);
       if (!m) {
         const raw = factionBuilding(faction.id, faction.accent, kind, skin);
-        m = { ...raw, body: skinned(weather(raw.body, 20 + Object.keys(KINDS).indexOf(kind), HQ_SKINS[skin]!.wear)) };
+        m = { ...raw, body: hqBody(raw, 20 + Object.keys(KINDS).indexOf(kind), HQ_SKINS[skin]!.wear) };
         made.set(`${kind}:${skin}`, m);
       }
       return m;
@@ -189,13 +201,26 @@ export class ColonyScene extends Scene {
     const building = (kind: Kind, skin: number, position: Vec3) => {
       const m = model(kind, skin);
       const walls = place(m.body, position), lights = place(m.glow, position);
-      this.world.get(walls, MeshRenderer)!.material = skinMaterials[skin]!;
+      this.world.get(walls, MeshRenderer)!.material = (m.smooth ? roundedMaterials : skinMaterials)[skin]!;
       const light = this.world.get(lights, MeshRenderer)!;
       light.material = unlit;
       light.castShadow = false;
       return [walls, lights, ...animate(m, skin, position)];
     };
+    const dark = r.createMaterial({ color: hex(0x2b2826), opacity: 0.55, unlit: true });
+    const fire = r.createMaterial({ vertexColors: true, unlit: true });
+    const flame = ball(0xff8a2a, 0.24, 0, 0, 0, 6, 4);
+    const effect = (mesh: MeshData, look: typeof dark) => (x: number, z: number) => {
+      const e = place(mesh, [x, 0, z]);
+      const m = this.world.get(e, MeshRenderer)!;
+      m.material = look;
+      m.castShadow = m.receiveShadow = false;
+      return e;
+    };
+    const site = buildingSites(this.world, r, material);
     const baseSystem = new BaseSystem(ground, ore, {
+      site: (kind: Kind, skin: number, position: Vec3) => site(`${kind}:${skin}`, model(kind, skin).body, KINDS[kind].radius, skin, position),
+      damage: { smoke: effect(puff, dark), flame: effect(flame, fire) },
       place,
       building,
       aim: (x: number, z: number, tx: number, tz: number) => animator.aim(x, z, tx, tz),
@@ -209,20 +234,45 @@ export class ColonyScene extends Scene {
       raider: skinned(weather(raiderModel(ARMIES[enemyFaction(faction.id, 1)].color), 11, 0.5)),
       cursor,
     }, this.save, faction.id, fog);
+    // A headquarters just deployed goes up like any building, in a few seconds.
+    const HQ_SECONDS = 4;
+    let rising: { site: Site; since: number } | null = null;
+    const raise = (position: Vec3) => {
+      const body = hqBody(factionHq(faction.id, faction.accent, skinIndex), 5, HQ_SKINS[skinIndex]!.wear);
+      rising = { site: site(`hq:${skinIndex}`, body, HQ_RADIUS, skinIndex, position), since: performance.now() };
+      this.world.get(base, Transform)!.scale = [0, 0, 0];
+    };
+    this.addSystem({
+      name: 'headquarters-rising',
+      update: () => {
+        if (!rising) return;
+        const progress = (performance.now() - rising.since) / (HQ_SECONDS * 1000);
+        if (progress < 1) { rising.site.update(progress); return; }
+        rising.site.remove();
+        rising = null;
+        const t = this.world.get(base, Transform)!;
+        t.scale = [1, 1, 1]; t.teleported = true;
+        sfx('build');
+      },
+    });
     // Before the command system, so that the click that deploys does not also select in the base.
     this.addSystem(baseSystem);
-    const command = new CommandSystem(ground, { vehicle, ring, marker, headquarters: base }, (x, z) => baseSystem.start(x, z));
+    const command = new CommandSystem(ground, { vehicle, ring, marker, headquarters: base }, (x, z, restored) => {
+      baseSystem.start(x, z);
+      if (!restored) raise([x, 0, z]);
+    });
     this.addSystem(command);
     if (this.save.base) command.restore(this.save.base.x, this.save.base.z);
     const camera = this.addSystem(new CameraSystem(HALF - 6));
     this.addSystem(new MinimapSystem(ground, ore, vehicle, () => camera.centre, (x, z) => camera.look(x, z), () => baseSystem.lowPower, fog));
     this.addSystem(new TroopSystem(ground, fog, baseSystem, {
       place: (mesh: MeshData, position: Vec3) => (mesh.uvs ? placeUnit(mesh, position) : place(mesh, position)), ring: selectionRing(0x7cf0a0, 0.6),
-      models: { guard: skinned(weather(unitModel(faction.id, 0, faction.accent), 9, 0.4)), scout: skinned(weather(scoutModel(faction.id, faction.accent), 10, 0.4)) },
+      models: { guard: unitMesh(faction.id, 0, faction.accent, undefined, 9), scout: unitMesh(faction.id, 2, faction.accent, undefined, 10) },
       puppets: {
-        guard: puppet(r, (pose) => skinned(weather(unitModel(faction.id, 0, faction.accent, pose), 9, 0.4))),
-        scout: puppet(r, (pose) => skinned(weather(scoutModel(faction.id, faction.accent, pose), 10, 0.4))),
+        guard: puppet(r, (pose) => unitMesh(faction.id, 0, faction.accent, pose, 9)),
+        scout: puppet(r, (pose) => unitMesh(faction.id, 2, faction.accent, pose, 10)),
       },
+      gunners: { guard: { faction: faction.id, slot: 0, accent: faction.accent }, scout: { faction: faction.id, slot: 2, accent: faction.accent } },
     }));
     const truck = puppet(r, (pose) => skinned(weather(commandTruck(faction.accent, pose), 3, 0.5)));
     const was: Vec3 = [0, 0, 0];
@@ -238,7 +288,7 @@ export class ColonyScene extends Scene {
     this.addSystem({
       name: 'headquarters-light',
       update: () => {
-        const on = this.world.get(base, MeshRenderer)!.visible;
+        const on = this.world.get(base, MeshRenderer)!.visible && !rising;
         this.world.get(glow, MeshRenderer)!.visible = on;
         skinButton.hidden = !on;
         if (on === lit) return;

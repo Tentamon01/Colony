@@ -11,11 +11,11 @@ import type { Color, Quat, Vec3 } from '../../math/math';
  * can replace this file's version when a picture of the two matches; until then it stays.
  */
 export class ThreeRenderer implements Renderer {
-  private renderer!: THREE.WebGLRenderer;
+  protected renderer!: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
   private ortho = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 500);
   private persp = new THREE.PerspectiveCamera(50, 1, 0.1, 500);
-  private camera: THREE.Camera = this.ortho;
+  protected camera: THREE.Camera = this.ortho;
   private camState: CameraState = { kind: 'orthographic', position: [20, 20, 20], target: [0, 0, 0], size: 20, near: 0.1, far: 500 };
   private width = 1;
   private height = 1;

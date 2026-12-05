@@ -59,7 +59,7 @@ export class Troops {
 
   step(dt: number, base: Base, raiders: Raider[]): void {
     // Each barracks keeps its squad: 2 guards, one more for every second rank, and a scout.
-    const barracks = base.buildings.filter((b) => b.kind === 'barracks');
+    const barracks = base.buildings.filter((b) => b.kind === 'barracks' && !b.left);
     for (let i = this.list.length - 1; i >= 0; i--) if (!barracks.some((b) => b.id === this.list[i]!.home)) this.list.splice(i, 1);
     for (const b of barracks) {
       for (const [kind, want] of [['guard', 2 + Math.floor((b.rank - 1) / 2)], ['scout', 1]] as const) {

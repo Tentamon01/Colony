@@ -1,4 +1,4 @@
-import { CameraComponent, damp } from '@engine/index';
+import { CameraComponent } from '@engine/index';
 import type { Scene, System, Vec3 } from '@engine/index';
 
 /** From the point looked at to the camera. It never changes, so the view never rotates. */
@@ -46,8 +46,9 @@ export class CameraSystem implements System {
       this.goal.x = this.clamp(this.goal.x + before.x - now.x);
       this.goal.z = this.clamp(this.goal.z + before.z - now.z);
     }
-    this.at.x = damp(this.at.x, this.goal.x, 12, dt);
-    this.at.z = damp(this.at.z, this.goal.z, 12, dt);
+    // No easing: the view goes exactly where it is moved, at once.
+    this.at.x = this.goal.x;
+    this.at.z = this.goal.z;
     this.apply();
   }
 

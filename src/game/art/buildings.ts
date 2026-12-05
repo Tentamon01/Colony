@@ -5,48 +5,24 @@ import { KINDS } from '../base';
 import type { Kind } from '../base';
 import { ball, block, drum, pipe } from './shapes';
 import { wearSkin } from './factionHq';
+import { smoothModel } from './smoothModels';
 import { from, newParts } from './moving';
+import { cinderDefence, cinderEquipment, cinderShell } from './cinder';
+import { choirDefence, choirEquipment, choirShell } from './choir';
 import { dishBase, radioDish } from './dish';
 import type { Moving, Parts } from './moving';
+import type { Vec3 } from '@engine/index';
 
 const HULL = 0xa9a392, PANEL = 0x827e70, DARK = 0x2a2d33, STEEL = 0x5d6572, RUST = 0x7a4526, SOOT = 0x15120f, SAND = 0x9c8a62, CRATE = 0x6b6a3c, GOLD = 0xd9ac3a;
-const VEIL = 0x6a6960, VEIL_DARK = 0x3c3e42;
 const WARM = 0xffc766, COOL = 0x7fe6e0, HOT = 0xff4a32, MIND = 0xe58cc4;
 
 const sided = (color: number, sides: number, bottom: number, top: number, h: number, x: number, y: number, z: number, yaw = Math.PI / sides) =>
   translate(rotateY(cylinder(bottom, top, h, sides, hex(color)), yaw), x, y, z);
 
-/** The faction's walls, filling a circle of radius r. Returns the height of the roof, where equipment stands. */
-function shell({ p, g }: Parts, faction: string, accent: number, r: number): number {
+/** Bastion's walls, filling a circle of radius r. Returns the height of the roof, where equipment stands. */
+function shell({ p, g }: Parts, accent: number, r: number): number {
   const h = 0.35 + r * 0.22;
-  p.push(sided(DARK, faction === 'teal' ? 4 : 8, r, r * 0.96, 0.12, 0, 0, 0, faction === 'teal' ? Math.PI / 4 : Math.PI / 8));
-  if (faction === 'teal') {
-    // Cortex: a low hall under a ribbed vault.
-    const w = r * 1.15, d = r * 1.25, vault = r * 0.4;
-    p.push(block(HULL, w, h * 0.7, d, 0, 0.12 + h * 0.35, 0), block(accent, w + 0.03, 0.07, d + 0.03, 0, 0.12 + h * 0.62, 0), block(DARK, w + 0.08, 0.08, d + 0.08, 0, 0.12 + h * 0.72, 0));
-    p.push(pipe(PANEL, vault, d * 0.94, 'z', 0, 0.12 + h * 0.72, 0, 12));
-    for (const k of [-0.45, 0, 0.45]) p.push(pipe(STEEL, vault + 0.04, 0.07, 'z', 0, 0.12 + h * 0.72, k * d, 12));
-    for (const side of [-1, 1]) {
-      for (const k of [-0.28, 0.2]) g.push(block(MIND, 0.03, 0.09, r * 0.24, side * (w / 2 + 0.01), 0.12 + h * 0.4, k * d));
-      p.push(block(PANEL, 0.12, h * 0.6, 0.14, side * w * 0.54, 0.12 + h * 0.3, d * 0.46), block(PANEL, 0.12, h * 0.6, 0.14, side * w * 0.54, 0.12 + h * 0.3, -d * 0.46));
-    }
-    p.push(block(SOOT, r * 0.34, h * 0.5, 0.05, 0, 0.12 + h * 0.25, d / 2 + 0.01), block(STEEL, r * 0.42, 0.07, 0.09, 0, 0.12 + h * 0.53, d / 2 + 0.03));
-    g.push(block(WARM, r * 0.3, 0.04, 0.03, 0, 0.12 + h * 0.46, d / 2 + 0.05));
-    return 0.12 + h * 0.72 + vault;
-  }
-  if (faction === 'violet') {
-    // Veil: sloped, dark, with thin slits.
-    const half = r * 0.66, top = r * 0.5, side4 = (c: number, b: number, t: number, y: number, tall: number) => sided(c, 4, b * Math.SQRT2, t * Math.SQRT2, tall, 0, y, 0);
-    p.push(side4(VEIL, half, top, 0.12, h * 0.85), side4(VEIL_DARK, top * 1.05, top * 1.05, 0.12 + h * 0.85, 0.1), side4(VEIL_DARK, top * 0.8, top * 0.66, 0.22 + h * 0.85, h * 0.22));
-    for (const side of [-1, 1]) {
-      p.push(block(accent, 0.03, 0.05, top * 2, side * (top * 1.07), 0.16 + h * 0.85, 0), block(accent, top * 2, 0.05, 0.03, 0, 0.16 + h * 0.85, side * (top * 1.07)));
-      for (const k of [-0.5, 0.5]) p.push(block(PANEL, 0.2, h * 0.55, 0.12, side * half * 0.95, 0.12 + h * 0.27, k * half), block(PANEL, 0.12, h * 0.55, 0.2, k * half, 0.12 + h * 0.27, side * half * 0.95));
-      g.push(block(HOT, 0.04, 0.05, top * 0.8, side * top * 0.82, 0.28 + h * 0.85, 0));
-    }
-    p.push(block(SOOT, r * 0.36, h * 0.55, 0.2, 0, 0.12 + h * 0.28, half * 0.92), block(VEIL_DARK, r * 0.5, 0.09, 0.28, 0, 0.12 + h * 0.6, half * 0.92));
-    g.push(block(HOT, 0.05, h * 0.4, 0.03, -r * 0.14, 0.12 + h * 0.25, half * 0.92 + 0.11), block(HOT, 0.05, h * 0.4, 0.03, r * 0.14, 0.12 + h * 0.25, half * 0.92 + 0.11));
-    return 0.22 + h * 1.07;
-  }
+  p.push(sided(DARK, 8, r, r * 0.96, 0.12, 0, 0, 0));
   // Bastion: an eight-sided bunker with armour slabs and a rail.
   p.push(sided(HULL, 8, r * 0.76, r * 0.7, h, 0, 0.12, 0), sided(accent, 8, r * 0.73, r * 0.72, 0.07, 0, 0.12 + h * 0.8, 0), sided(DARK, 8, r * 0.76, r * 0.76, 0.09, 0, 0.12 + h, 0), sided(PANEL, 8, r * 0.64, r * 0.64, 0.05, 0, 0.21 + h, 0));
   for (let i = 0; i < 8; i++) {
@@ -81,20 +57,25 @@ function equipment(parts: Parts, kind: Kind, accent: number, y: number): void {
       for (const x of [-0.45, 0.45]) {
         p.push(drum(PANEL, 0.36, 0.24, 0.6, x, y - 0.15, -0.15, 12), drum(HULL, 0.24, 0.3, 0.35, x, y + 0.45, -0.15, 12), drum(accent, 0.27, 0.27, 0.06, x, y + 0.42, -0.15, 12), drum(SOOT, 0.24, 0.24, 0.03, x, y + 0.8, -0.15, 12));
         g.push(drum(COOL, 0.16, 0.16, 0.02, x, y + 0.82, -0.15, 10));
+        const fan = from(parts);
+        for (const a of [0, 1.05, 2.1]) p.push(block(STEEL, 0.44, 0.025, 0.07, x, y + 0.87, -0.15, a));
+        fan('spin', [x, y + 0.87, -0.15], 5);
       }
       smoke.push([-0.45, y + 0.85, -0.15], [0.45, y + 0.85, -0.15]);
       p.push(pipe(RUST, 0.07, 0.9, 'x', 0, y + 0.12, 0.3, 8));
-      g.push(block(COOL, 0.2, 0.2, 0.2, 0, y + 0.1, 0.3));
+      { const core = from(parts); g.push(block(COOL, 0.2, 0.2, 0.2, 0, y + 0.1, 0.3)); core('pulse', [0, y + 0.1, 0.3], 3); }
       break;
     case 'refinery':
       for (const x of [-0.7, 0.05]) p.push(drum(PANEL, 0.34, 0.34, 0.8, x, y - 0.1, -0.5, 12), ball(PANEL, 0.34, x, y + 0.7, -0.5, 12, 6), drum(accent, 0.36, 0.36, 0.07, x, y + 0.4, -0.5, 12));
       p.push(drum(STEEL, 0.13, 0.11, 1.5, 0.75, y - 0.1, -0.3, 8), drum(DARK, 0.16, 0.16, 0.1, 0.75, y + 1.4, -0.3, 8), block(DARK, 0.45, 0.12, 1.2, 0.7, y + 0.1, 0.55), pipe(RUST, 0.06, 1, 'x', -0.2, y + 0.3, -0.1, 8));
-      for (let i = 0; i < 5; i++) p.push(block(GOLD, 0.13, 0.1, 0.13, 0.7, y + 0.2, 0.1 + i * 0.22, i));
-      g.push(ball(HOT, 0.08, 0.75, y + 1.58, -0.3, 6, 4));
+      { const belt = from(parts); for (let i = 0; i < 5; i++) p.push(block(GOLD, 0.13, 0.1, 0.13, 0.7, y + 0.2, i * 0.22, 0.5)); belt('slide', [0.7, y + 0.2, 0], 5); }
+      { const flare = from(parts); g.push(ball(HOT, 0.08, 0.75, y + 1.58, -0.3, 6, 4)); flare('flicker', [0.75, y + 1.55, -0.3], 4); }
+      { const pump = from(parts); p.push(drum(STEEL, 0.05, 0.05, 0.4, -0.65, y + 0.05, 0.3, 8), drum(DARK, 0.14, 0.14, 0.1, -0.65, y + 0.45, 0.3, 8)); pump('piston', [-0.65, y + 0.25, 0.3], 3.5); }
       smoke.push([0.75, y + 1.6, -0.3]);
       break;
     case 'barracks':
-      p.push(block(PANEL, 0.7, 0.35, 0.55, -0.25, y + 0.14, -0.25), block(DARK, 0.78, 0.08, 0.63, -0.25, y + 0.36, -0.25), drum(STEEL, 0.035, 0.03, 1.2, 0.5, y, -0.2, 6), block(accent, 0.55, 0.34, 0.04, 0.8, y + 0.98, -0.2));
+      p.push(block(PANEL, 0.7, 0.35, 0.55, -0.25, y + 0.14, -0.25), block(DARK, 0.78, 0.08, 0.63, -0.25, y + 0.36, -0.25), drum(STEEL, 0.035, 0.03, 1.2, 0.5, y, -0.2, 6));
+      { const flag = from(parts); p.push(block(accent, 0.55, 0.34, 0.04, 0.8, y + 0.98, -0.2)); flag('wave', [0.5, y + 0.98, -0.2], 4); }
       { const lamp = from(parts); p.push(block(DARK, 0.2, 0.14, 0.2, -0.25, y + 0.47, -0.25)); g.push(block(WARM, 0.04, 0.08, 0.14, -0.14, y + 0.47, -0.25)); lamp('spin', [-0.25, y + 0.47, -0.25], 1.4); }
       for (const x of [-0.45, -0.25, -0.05]) g.push(block(WARM, 0.12, 0.1, 0.03, x, y + 0.17, 0.04));
       for (let i = 0; i < 6; i++) p.push(block(SAND, 0.26, 0.12, 0.18, -0.65 + i * 0.26, y + 0.02, 0.4, (i % 3) * 0.1));
@@ -190,10 +171,10 @@ function equipment(parts: Parts, kind: Kind, accent: number, y: number): void {
 }
 
 /** The fittings that make a wall look lived in and fought over, round a building of radius r with its roof at y. */
-function fittings({ p, g }: Parts, faction: string, accent: number, r: number, y: number, seed: number): void {
+function fittings(parts: Parts, accent: number, r: number, y: number, seed: number): void {
+  const { p, g } = parts;
   const random = makeRandom(seed);
-  const lamp = faction === 'teal' ? MIND : faction === 'violet' ? HOT : WARM;
-  const wall = r * (faction === 'teal' ? 0.575 : 0.66), h = y * 0.5;
+  const lamp = WARM, wall = r * 0.66, h = y * 0.5;
   // Ladder up the left wall, pipes and a junction box on the right.
   for (const z of [-0.13, 0.13]) p.push(block(STEEL, 0.03, h + 0.3, 0.03, -wall - 0.08, 0.12 + (h + 0.3) / 2, z));
   for (let k = 0.22; k < h + 0.4; k += 0.11) p.push(block(STEEL, 0.03, 0.022, 0.26, -wall - 0.08, k, 0));
@@ -208,7 +189,9 @@ function fittings({ p, g }: Parts, faction: string, accent: number, r: number, y
   p.push(block(PANEL, r * 0.2, 0.07, r * 0.16, r * 0.4, y - 0.01, -r * 0.34), block(accent, r * 0.2, 0.012, r * 0.03, r * 0.4, y + 0.032, -r * 0.34));
   // An aerial with its warning light.
   p.push(drum(DARK, 0.018, 0.008, 0.75, -r * 0.46, y - 0.05, r * 0.2, 5), block(DARK, 0.2, 0.016, 0.016, -r * 0.46, y + 0.45, r * 0.2));
+  const warning = from(parts);
   g.push(ball(HOT, 0.04, -r * 0.46, y + 0.73, r * 0.2, 6, 4));
+  warning('blink', [-r * 0.46, y + 0.73, r * 0.2], 4);
   // Sandbags beside the door.
   for (const side of [-1, 1]) for (let row = 0; row < 2; row++) for (let i = 0; i < 2; i++) {
     p.push(block(row ? SAND : 0x877650, 0.19, 0.1, 0.14, side * (r * 0.34 + i * 0.19) + row * 0.05, 0.17 + row * 0.1, r * 0.8, (random() - 0.5) * 0.35));
@@ -228,18 +211,16 @@ function fittings({ p, g }: Parts, faction: string, accent: number, r: number, y
   }
 }
 
-/** A defence: the faction's footing with its weapon on top, facing +x. */
-function defence(parts: Parts, faction: string, kind: Kind, accent: number): void {
+/** A Bastion defence: the footing with its weapon on top, facing +x. */
+function defence(parts: Parts, kind: Kind, accent: number): void {
   const { p, g } = parts;
-  const square = faction === 'violet', body = square ? VEIL : HULL, sides = square ? 4 : faction === 'teal' ? 12 : 8;
-  p.push(sided(DARK, sides, 1, 0.94, 0.14, 0, 0, 0), sided(square ? VEIL_DARK : STEEL, sides, 0.72, 0.52, 0.5, 0, 0.14, 0), sided(accent, sides, 0.55, 0.55, 0.07, 0, 0.62, 0));
+  const body = HULL, sides = 8;
+  p.push(sided(DARK, sides, 1, 0.94, 0.14, 0, 0, 0), sided(STEEL, sides, 0.72, 0.52, 0.5, 0, 0.14, 0), sided(accent, sides, 0.55, 0.55, 0.07, 0, 0.62, 0));
   for (let i = 0; i < 4; i++) {
     const a = (i / 4) * Math.PI * 2 + Math.PI / 4, x = Math.cos(a) * 0.68, z = Math.sin(a) * 0.68;
-    if (faction === 'teal') p.push(drum(PANEL, 0.13, 0.13, 0.35, x, 0.14, z, 8), ball(PANEL, 0.13, x, 0.49, z, 8, 5));
-    else if (square) p.push(sided(VEIL_DARK, 4, 0.17, 0.05, 0.6, x, 0.14, z, 0));
-    else p.push(block(SAND, 0.32, 0.16, 0.22, x, 0.22, z, -a), block(SAND, 0.26, 0.14, 0.2, x, 0.37, z, -a + 0.15));
+    p.push(block(SAND, 0.32, 0.16, 0.22, x, 0.22, z, -a), block(SAND, 0.26, 0.14, 0.2, x, 0.37, z, -a + 0.15));
   }
-  const lamp = faction === 'teal' ? MIND : square ? HOT : WARM;
+  const lamp = WARM;
   g.push(block(lamp, 0.04, 0.09, 0.3, 0.64, 0.36, 0));
   // Ammunition boxes, a cable run, bolts round the footing and a ladder.
   p.push(block(CRATE, 0.26, 0.18, 0.18, -0.72, 0.23, 0.34, 0.5), block(CRATE, 0.2, 0.14, 0.16, -0.7, 0.39, 0.33, 0.2), block(GOLD, 0.22, 0.025, 0.03, -0.72, 0.31, 0.43, 0.5), pipe(SOOT, 0.035, 0.7, 'z', 0.62, 0.18, -0.3, 6));
@@ -250,9 +231,7 @@ function defence(parts: Parts, faction: string, kind: Kind, accent: number): voi
   const head = from(parts);
   /** The turret house of the gun kinds. */
   const turret = (y: number) => {
-    if (faction === 'teal') p.push(pipe(body, 0.32, 0.72, 'x', -0.05, y + 0.12, 0, 10), pipe(DARK, 0.34, 0.08, 'x', -0.3, y + 0.12, 0, 10));
-    else if (square) p.push(sided(body, 4, 0.62, 0.42, 0.36, -0.05, y - 0.08, 0), block(VEIL_DARK, 0.4, 0.08, 0.4, -0.1, y + 0.32, 0));
-    else p.push(block(body, 0.7, 0.38, 0.66, -0.08, y + 0.11, 0), block(DARK, 0.74, 0.07, 0.7, -0.08, y + 0.33, 0));
+    p.push(block(body, 0.7, 0.38, 0.66, -0.08, y + 0.11, 0), block(DARK, 0.74, 0.07, 0.7, -0.08, y + 0.33, 0));
     g.push(block(lamp, 0.03, 0.06, 0.24, 0.32, y + 0.2, 0));
     // Hatch, sight, rivets and a patch on the turret.
     p.push(drum(DARK, 0.13, 0.13, 0.06, -0.18, y + 0.36, 0, 8), block(STEEL, 0.16, 0.1, 0.1, 0.08, y + 0.4, 0.2), block(RUST, 0.2, 0.14, 0.02, -0.15, y + 0.1, 0.34));
@@ -283,7 +262,7 @@ function defence(parts: Parts, faction: string, kind: Kind, accent: number): voi
       for (const z of [-0.2, 0.2]) p.push(block(STEEL, 0.5, 0.08, 0.08, 0.2, 2.48, z));
       for (const x of [-0.28, 0.28]) p.push(pipe(RUST, 0.03, 0.5, 'z', x, 0.75, 0, 6), drum(DARK, 0.025, 0.025, 1.4, x, 0.7, -0.1, 5));
       const crystal = from(parts);
-      g.push(sided(lamp === WARM ? COOL : lamp, 4, 0.04, 0.2, 0.2, 0.1, 2.4, 0, 0), sided(lamp === WARM ? COOL : lamp, 4, 0.2, 0.04, 0.24, 0.1, 2.6, 0, 0));
+      g.push(sided(COOL, 4, 0.04, 0.2, 0.2, 0.1, 2.4, 0, 0), sided(COOL, 4, 0.2, 0.04, 0.24, 0.1, 2.6, 0, 0));
       crystal('bob', [0.1, 2.5, 0], 2);
       break;
     }
@@ -292,7 +271,7 @@ function defence(parts: Parts, faction: string, kind: Kind, accent: number): voi
       for (const [i, y] of [1.0, 1.35, 1.7, 2.0].entries()) p.push(sided(i % 2 ? RUST : DARK, sides, 0.46 - i * 0.07, 0.46 - i * 0.07, 0.09, 0, y, 0));
       for (const a of [0.8, 2.9, 5]) p.push(drum(DARK, 0.04, 0.04, 0.9, Math.cos(a) * 0.4, 0.62, Math.sin(a) * 0.4, 5), block(HULL, 0.09, 0.07, 0.09, Math.cos(a) * 0.4, 1.52, Math.sin(a) * 0.4));
       const orb = from(parts);
-      g.push(ball(lamp === WARM ? 0xbfe8ff : lamp, 0.2, 0, 2.5, 0, 10, 8));
+      g.push(ball(0xbfe8ff, 0.2, 0, 2.5, 0, 10, 8));
       orb('bob', [0, 2.5, 0], 3);
       break;
     }
@@ -304,16 +283,21 @@ function defence(parts: Parts, faction: string, kind: Kind, accent: number): voi
   }
 }
 
-export function factionBuilding(faction: string, accent: number, kind: Kind, skin = 0) {
+export function factionBuilding(faction: string, accent: number, kind: Kind, skin = 0, plain = false): { body: MeshData; glow: MeshData; moves: Moving[]; smoke: Vec3[]; smooth?: boolean } {
+  const smooth = plain ? undefined : smoothModel(faction, kind, accent);  // plain: for pictures drawn many at once.
+  if (smooth) return wearSkin(smooth, accent, skin, KINDS[kind].radius);
   const parts = newParts();
   const { radius, dps } = KINDS[kind];
-  if (dps) defence(parts, faction, kind, accent);
+  const own = faction === 'teal' ? { shell: cinderShell, equipment: cinderEquipment, defence: cinderDefence }
+    : faction === 'violet' ? { shell: choirShell, equipment: choirEquipment, defence: choirDefence } : null;
+  if (dps) (own?.defence ?? defence)(parts, kind, accent);
   else {
-    const roof = shell(parts, faction, accent, radius);
-    fittings(parts, faction, accent, radius, roof, 100 + Object.keys(KINDS).indexOf(kind));
-    equipment(parts, kind, accent, roof);
+    const roof = (own?.shell ?? shell)(parts, accent, radius);
+    if (!own) fittings(parts, accent, radius, roof, 100 + Object.keys(KINDS).indexOf(kind));
+    // The halls' signs are shared by all; the working buildings are each faction's own.
+    if (!own?.equipment(parts, kind, accent, roof)) equipment(parts, kind, accent, roof);
   }
-  clutter(parts, radius);
+  if (!own) clutter(parts, radius);
   return wearSkin({ body: merge(parts.p), glow: merge(parts.g), moves: parts.m, smoke: parts.smoke }, accent, skin, radius);
 }
 

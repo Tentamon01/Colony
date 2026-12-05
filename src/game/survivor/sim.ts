@@ -94,7 +94,7 @@ export const TIERS = [
 ] as const;
 
 export type Rank = 'normal' | 'midBoss' | 'finalBoss' | 'secretBoss';
-export interface Enemy extends Point { tier: number; rank: Rank; health: number; speed: number; damage: number; radius: number; droneWait: number }
+export interface Enemy extends Point { tier: number; rank: Rank; health: number; speed: number; damage: number; radius: number; droneWait: number; /** Health when last looked at, to tell how hard it has been hit. */ was: number }
 export interface Pickup extends Point { kind: 'ore' | 'credits' | 'supply' | 'heal' | 'magnet' | 'bomb'; value: number }
 export interface Shot extends Point { vx: number; vz: number; damage: number; blast: number; life: number; homing: boolean }
 export interface Bomb extends Point { fuse: number; damage: number; blast: number }
@@ -123,6 +123,8 @@ export class Sim {
   flashes: Flash[] = [];
   /** The newly destroyed, kept a moment so that they can be seen to fall. */
   readonly deaths: { x: number; z: number; tier: number; radius: number; at: number }[] = [];
+  /** Damage done a moment ago, for showing as numbers. */
+  readonly hits: { x: number; z: number; amount: number; at: number }[] = [];
   /** Waiting for the player to pick one; the run stands still. */
   choices: Choice[] | null = null;
   over: 'won' | 'lost' | null = null;
@@ -207,6 +209,7 @@ export class Sim {
     this.health = Math.min(this.maxHealth, this.health + (0.5 * this.passive('regen') + 0.1 * this.bonus('repair')) * dt);
     for (const f of this.flashes) f.life -= dt;
     this.flashes = this.flashes.filter((f) => f.life > 0);
+    this.noteHits();
     for (let i = this.enemies.length - 1; i >= 0; i--) if (this.enemies[i]!.health <= 0) this.kill(i);
     if (this.health <= 0 && this.bonus('revival') && !this.revived) {
       this.revived = true; this.health = this.maxHealth / 2;
@@ -215,6 +218,17 @@ export class Sim {
     }
     if (this.health <= 0) this.over = 'lost';
     else if (this.experience >= experienceNeeded(this.level)) this.levelUp();
+  }
+
+  private noteHits(): void {
+    for (const e of this.enemies) {
+      // No more than the enemy had left.
+      const amount = e.was - Math.max(0, e.health);
+      if (amount <= 0) continue;
+      e.was = e.health;
+      this.hits.push({ x: e.x, z: e.z, amount, at: this.time });
+    }
+    while (this.hits.length && (this.hits.length > 60 || this.time - this.hits[0]!.at > 0.7)) this.hits.shift();
   }
 
   private pushOut(p: Point, radius: number): void {
@@ -245,13 +259,14 @@ export class Sim {
       x: this.player.x + Math.cos(angle) * distance, z: this.player.z + Math.sin(angle) * distance,
       tier, rank,
       health: (boss ? boss.health : t.health * (1 + this.time / 400)) * d.health * (this.options.stageHealth ?? 1) * (1 + 0.1 * this.bonus('curse')),
-      speed: boss ? 2.4 : t.speed, damage: (boss ? 30 : t.damage) * d.damage * (1 + 0.1 * this.bonus('curse')), radius: t.radius * (boss ? boss.size : 1), droneWait: 0,
+      speed: boss ? 2.4 : t.speed, damage: (boss ? 30 : t.damage) * d.damage * (1 + 0.1 * this.bonus('curse')), radius: t.radius * (boss ? boss.size : 1), droneWait: 0, was: 0,
     };
     const edge = this.options.half - enemy.radius;
     // Off the map: come from the other side instead.
     if (Math.abs(enemy.x) > edge) enemy.x = this.player.x - Math.cos(angle) * distance;
     if (Math.abs(enemy.z) > edge) enemy.z = this.player.z - Math.sin(angle) * distance;
     this.pushOut(enemy, enemy.radius);
+    enemy.was = enemy.health;
     this.enemies.push(enemy);
   }
 

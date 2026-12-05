@@ -13,7 +13,7 @@ const WARM = 0xffc766, COOL = 0x7fe6e0, RED = 0xff4a32;
 export const HQ_LAMPS: Vec3[] = [[0.2, 1.5, 2.55], [2.35, 1.3, 0.5], [-1.5, 1.4, 1.7]];
 
 /** A box tipped over by `tip` (about x) and then turned by `yaw`. */
-function tipped(color: number, w: number, h: number, d: number, x: number, y: number, z: number, tip: number, yaw: number): MeshData {
+export function tipped(color: number, w: number, h: number, d: number, x: number, y: number, z: number, tip: number, yaw: number): MeshData {
   const m = box(w, h, d, hex(color));
   const c = Math.cos(tip), s = Math.sin(tip), p = new Float32Array(m.positions);
   for (let i = 0; i < p.length; i += 3) {

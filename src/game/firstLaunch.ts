@@ -1,5 +1,6 @@
 import { FACTIONS, MAPS, TEAM_COLORS, isValidName } from './profile';
 import type { Profile } from './profile';
+import { crestOf, wearFaction } from './hudSkin';
 
 const css = (c: number) => `#${c.toString(16).padStart(6, '0')}`;
 
@@ -21,6 +22,20 @@ export function firstLaunch(): Promise<Profile> {
         b.addEventListener('click', () => resolve(item));
         return b;
       }));
+    });
+  /** Each faction is shown in its own look: crest, frame and lettering. */
+  const chooseFaction = () =>
+    new Promise<(typeof FACTIONS)[number]>((resolve) => {
+      const row = document.createElement('div');
+      row.className = 'factions';
+      row.append(...FACTIONS.map((f) => {
+        const b = document.createElement('button');
+        b.type = 'button'; b.className = 'faction'; b.dataset.wear = f.id; b.style.setProperty('--accent', css(f.accent));
+        b.append(crestOf(f.id), Object.assign(document.createElement('strong'), { textContent: f.name }));
+        b.addEventListener('click', () => resolve(f));
+        return b;
+      }));
+      step('Choose a faction', row);
     });
   const askName = () =>
     new Promise<string>((resolve) => {
@@ -58,8 +73,10 @@ export function firstLaunch(): Promise<Profile> {
 
   return (async () => {
     const name = await askName();
-    const faction = await choose('Choose a faction', FACTIONS, (f) => f.accent);
+    const faction = await chooseFaction();
+    wearFaction(faction);
     const accent = await askColor(faction.accent);
+    wearFaction({ ...faction, accent });
     const map = await choose('Choose a map', MAPS, (m) => m.high);
     menu.hidden = true;
     return { name, faction: { ...faction, accent }, map };

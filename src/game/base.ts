@@ -44,12 +44,17 @@ export const KINDS = {
 };
 export type Kind = keyof typeof KINDS;
 
-export interface Building { id: number; kind: Kind; x: number; z: number; rank: number; spent: number; area: Circle; health: number; skin?: number }
+/** `left` is the seconds of building still to do; a building has none once it is up. Until then it does nothing. */
+export interface Building { id: number; kind: Kind; x: number; z: number; rank: number; spent: number; area: Circle; health: number; skin?: number; left?: number }
+
+/** Seconds a building takes to go up: short, a little longer for dearer ones. */
+export const buildTime = (kind: Kind): number => Math.min(10, 3 + KINDS[kind].cost / 500);
+export const ready = (b: { left?: number }): boolean => !b.left;
 
 /** The rank of each run bonus a saved base gives. */
-export function perks(buildings: readonly { kind: Kind; rank: number }[]): Partial<Record<Perk, number>> {
+export function perks(buildings: readonly { kind: Kind; rank: number; left?: number }[]): Partial<Record<Perk, number>> {
   const out: Partial<Record<Perk, number>> = {};
-  for (const b of buildings) { const perk = KINDS[b.kind].perk; if (perk) out[perk] = b.rank; }
+  for (const b of buildings.filter(ready)) { const perk = KINDS[b.kind].perk; if (perk) out[perk] = b.rank; }
   return out;
 }
 
@@ -64,7 +69,7 @@ export class Base {
   constructor(readonly ground: Ground, readonly hq: { x: number; z: number }) {}
 
   /** Puts a saved building back, without paying for it again. */
-  restore(saved: { kind: Kind; x: number; z: number; rank: number; spent: number; health?: number; skin?: number }): Building {
+  restore(saved: { kind: Kind; x: number; z: number; rank: number; spent: number; health?: number; skin?: number; left?: number }): Building {
     const area = { x: saved.x, z: saved.z, r: KINDS[saved.kind].radius };
     const building = { health: KINDS[saved.kind].hp, ...saved, id: this.nextId++, area };
     this.ground.obstacles.push(area);
@@ -73,9 +78,9 @@ export class Base {
   }
 
   get supply(): number {
-    return this.buildings.reduce((sum, b) => sum + (b.kind === 'power' ? 100 + 75 * b.rank : 0), HQ_POWER);
+    return this.buildings.reduce((sum, b) => sum + (b.kind === 'power' && ready(b) ? 100 + 75 * b.rank : 0), HQ_POWER);
   }
-  get demand(): number { return this.buildings.reduce((sum, b) => sum + KINDS[b.kind].power, 0); }
+  get demand(): number { return this.buildings.reduce((sum, b) => sum + (ready(b) ? KINDS[b.kind].power : 0), 0); }
 
   /** Why it can't go here, or null when it can. */
   refusal(kind: Kind, x: number, z: number): string | null {
@@ -89,11 +94,22 @@ export class Base {
     if (this.refusal(kind, x, z)) return null;
     const { cost, radius } = KINDS[kind];
     const area = { x, z, r: radius };
-    const building = { id: this.nextId++, kind, x, z, rank: 1, spent: cost, area, health: KINDS[kind].hp };
+    const building = { id: this.nextId++, kind, x, z, rank: 1, spent: cost, area, health: KINDS[kind].hp, left: buildTime(kind) };
     this.credits -= cost;
     this.ground.obstacles.push(area);
     this.buildings.push(building);
     return building;
+  }
+
+  /** Moves building work on by dt seconds, and returns what has just been finished. */
+  step(dt: number): Building[] {
+    const done: Building[] = [];
+    for (const b of this.buildings) {
+      if (!b.left) continue;
+      b.left = Math.max(0, b.left - dt);
+      if (!b.left) { delete b.left; done.push(b); }
+    }
+    return done;
   }
 
   upgradePrice(b: Building): number {
@@ -121,7 +137,7 @@ export class Base {
 
   upgrade(b: Building): boolean {
     const price = this.upgradePrice(b);
-    if (b.rank >= this.maxRank(b) || this.credits < price) return false;
+    if (!ready(b) || b.rank >= this.maxRank(b) || this.credits < price) return false;
     this.credits -= price; b.spent += price; b.rank++;
     return true;
   }

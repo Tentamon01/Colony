@@ -7,10 +7,17 @@ export interface Shades { seed: number; low: number; high: number }
 const shade = (c: number, k: number): Color => hex(c).map((v) => Math.min(1, v * k)) as Color;
 
 const CELL = 0.4;
+
+/** Ground a faction has worked round its base: Cinder ash, Choir glass. Blends out to the map at its ragged edge. */
+export interface Stain { x: number; z: number; r: number; kind: 'ash' | 'glass' }
+const STAIN = {
+  ash: { main: 0x37302d, dark: 0x1d1817, vein: 0x6a3420, light: 0x6d6560 },
+  glass: { main: 0x4a4560, dark: 0x25213a, vein: 0x9a8fc4, light: 0x7d7896 },
+} as const;
 const BORDER = 20;
 
 /** The ground: dust of several shades, craters, and ridges beyond the edge of the map. The playable part stays nearly flat. */
-export function terrain(half: number, shades: Shades, cell = CELL): MeshData {
+export function terrain(half: number, shades: Shades, cell = CELL, stains: Stain[] = []): MeshData {
   const noise = makeNoise(shades.seed);
   const random = makeRandom(shades.seed + 1);
   const craters = Array.from({ length: Math.round(26 * Math.max(1, (half / 40) ** 2)) }, () => ({ x: (random() - 0.5) * half * 2, z: (random() - 0.5) * half * 2, r: 0.8 + random() * 2.4 }));
@@ -39,6 +46,15 @@ export function terrain(half: number, shades: Shades, cell = CELL): MeshData {
     const k = crater(x, z);
     c = mixColor(c, k < 0 ? shade(shades.low, 0.56) : shade(shades.high, 1.13), Math.min(1, Math.abs(k)) * 0.65);
     c = mixColor(c, shade(shades.low, 0.62), Math.max(smoothstep(0.04, 0.3, slope), smoothstep(1.5, 5, h) * 0.5));
+    for (const st of stains) {
+      const t = STAIN[st.kind], d = Math.hypot(x - st.x, z - st.z) / st.r + noise(x * 0.6 + 9, z * 0.6) * 0.25 + noise(x * 2.1, z * 2.1) * 0.08;
+      if (d > 1.1) continue;
+      let k = mixColor(hex(t.main), hex(t.dark), smoothstep(-0.3, 0.5, noise(x * 0.9 + 3, z * 0.9 - 5)));
+      k = mixColor(k, hex(t.light), smoothstep(0.35, 0.8, noise(x * 1.7 - 11, z * 1.7 + 4)) * 0.6);
+      // Thin veins: where a ridged noise is close to zero.
+      k = mixColor(k, hex(t.vein), (1 - smoothstep(0, 0.06, Math.abs(noise(x * 0.75 + 21, z * 0.75 - 13)))) * 0.85 * (1 - smoothstep(0.6, 1, d)));
+      c = mixColor(c, k, 1 - smoothstep(0.7, 1.1, d));
+    }
     const grain = 1 + noise(x * 2.3, z * 2.3) * 0.09 + (random() - 0.5) * 0.18;
     return [c[0] * grain, c[1] * grain, c[2] * grain];
   };
@@ -95,4 +111,27 @@ export function crystals(seed: number): MeshData {
     const shard = merge([cylinder(r * 0.7, r, h * 0.7, 5, color), translate(cylinder(r, 0, h * 0.3, 5, color), 0, h * 0.7, 0)]);
     return translate(shard, Math.cos(a) * d, 0, Math.sin(a) * d);
   }));
+}
+
+/** Cooling slag on Cinder ground: jagged glowing cracks lying flat, as `glow`, with dark crust either side as `body`. */
+export function slagCracks(x: number, z: number, r: number, seed: number): { body: MeshData; glow: MeshData } {
+  const random = makeRandom(seed);
+  const body: MeshData[] = [], glow: MeshData[] = [];
+  const line = (ax: number, az: number, a: number, length: number, w: number, depth: number) => {
+    let px = ax, pz = az;
+    for (let i = 0; i < length; i++) {
+      a += (random() - 0.5) * 1.1;
+      const step = 0.25 + random() * 0.2, nx = px + Math.cos(a) * step, nz = pz + Math.sin(a) * step;
+      const mx = (px + nx) / 2, mz = (pz + nz) / 2, yaw = -Math.atan2(nz - pz, nx - px);
+      body.push(translate(rotateY(scaleMesh(cylinder(0.5, 0.5, 1, 4, hex(0x15100e)), step * 1.15, 0.02, w * 2.6), yaw), mx, 0.01, mz));
+      glow.push(translate(rotateY(scaleMesh(cylinder(0.5, 0.5, 1, 4, hex(i % 3 ? 0xff6a1a : 0xffb040)), step * 1.1, 0.02, w), yaw), mx, 0.025, mz));
+      if (depth < 2 && random() < 0.25) line(nx, nz, a + (random() < 0.5 ? 1 : -1), Math.floor(length / 2), w * 0.6, depth + 1);
+      px = nx; pz = nz;
+    }
+  };
+  for (let i = 0; i < 7; i++) {
+    const a = random() * Math.PI * 2, d = r * (0.55 + random() * 0.35);
+    line(x + Math.cos(a) * d, z + Math.sin(a) * d, a + (random() - 0.5), 5 + Math.floor(random() * 5), 0.06 + random() * 0.04, 0);
+  }
+  return { body: merge(body), glow: merge(glow) };
 }

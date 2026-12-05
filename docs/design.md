@@ -73,6 +73,7 @@ Passives: +20 HP and +1 armour; +8% speed; +10% experience; +30% pickup range; -
   credits +10% (5, 200); experience +3% (5, 900); pickup +25% (2, 300); cooldown -2.5% (2, 900);
   blast +5% (2, 300); speed +5% (2, 600); luck +10% (3, 600); extra projectile (1, 5000, locked);
   revival (1, 10000, locked); tougher enemies for more reward +10% (5, 1666, locked).
+- A building below two thirds of its health smokes; below one third it burns too.
 - Free placement near existing buildings (radius 7), upgrade, sell, repair (1 credit per 4 HP).
   A destroyed building loses its ranks.
 - Power plants supply 100 + 75 x rank. Short of power: powered defences stop, others fire half
@@ -87,6 +88,14 @@ Passives: +20 HP and +1 armour; +8% speed; +10% experience; +30% pickup range; -
   fought out and reported on return. Peaceful mode: no raids, offline.
 - Building looks ("skins") can be chosen without changing what a building does.
 - Radar minimap, side panel with build buttons, spoken announcements.
+  The side panel is on the right, and each faction's panel has its own body (`hudSkin.ts`, `hud.css`):
+  crest, frame, edge, meters, button shapes and radar bezel. Bastion Charter is an armoured bulkhead
+  (bolted olive plate, brass shield crest, lamp-lit toggle tabs, drum counter, bolted radar). The
+  Cinder Tribunal is a foundry court (cracked black iron, spiked edge, gear-and-flame crest, cut
+  plates, a molten power channel). The Null Choir is a void cathedral (dark glass and hairlines, a
+  pointed-window crest, arched keys, organ-pipe tabs, a round listening radar). Team colour is trim.
+  The crest carries no name. The same looks dress the Survivor run bar, level-up cards, pause and
+  end screens, the setup menus and Settings; on first launch each faction is offered in its own look.
 
 ## Online
 - Account with username and password (scrypt hashes, 5 wrong tries = 5-minute lock).
@@ -98,6 +107,9 @@ Passives: +20 HP and +1 armour; +8% speed; +10% experience; +30% pickup range; -
 - Server validates everything it stores.
 
 ## Factions
+- Each faction has its own models (`art/cinder.ts`, `art/choir.ts`; Bastion in `art/units.ts` and
+  `art/buildings.ts`). Upgrade-hall signs, the command vehicle and the ore hauler are shared.
+  The draft of a larger roster is in `docs/roster.md`.
 - Several playable factions, each with its own roster, base, announcer and music; buildings that do
   the same job are one building with other looks.
 - Faction War (later): players of a faction build a shared super base; factions fight each other.
@@ -105,7 +117,42 @@ Passives: +20 HP and +1 armour; +8% speed; +10% experience; +30% pickup range; -
 ## Tools and extras
 - Developer-only in-game editor (F2): rewrite any text on screen, change any game value; saved to
   one file that every build applies.
-- Jukebox, sound and music volume, damage numbers option.
+- Jukebox, sound and music volume, damage numbers option (Settings; off unless turned on; Survivor).
+
+## Soundtrack
+- 30 songs a faction (1 to 15 for the base, 16 to 30 for battle), each five minutes or more and made
+  to loop. Every song is written out by hand, section by section (intro, verses, bridges, peaks,
+  close), in `src/game/soundtrack/songs/` (`bastion-*.ts`, `cinder-*.ts`, `choir-*.ts`). The player
+  preferred this to the older formula songs, which felt alike.
+  - `opus-samples.ts` holds the approved Bastion and Null Choir samples; they are songs in the set.
+    Its three Cortex samples belong to the old Cortex set and are not used.
+  - The approved Bastion theme (`themes.ts`, built by `arrange.ts`) is song 16. A faction gets its
+    theme only where its hand-written songs leave a place, so the Cinder Tribunal has none.
+  - `hand.ts` has the writing helpers and `lengthen`, which brings a song's body sections round
+    again until it is five minutes long.
+  - `develop.ts` changes every later section (tune re-told, chords recoloured, drums, instruments
+    swapped, a high line, a key change late on), so nothing plays the same way twice. It also keeps
+    each voice in a range it can sing.
+  - `studio.ts` is the sound.
+- `bastion.ts`, `cortex.ts`, `choir.ts`, `veil.ts` and `veil-union.ts` are the old formula songs.
+  Nothing uses them; the audio they made is in `soundtrack/before-handwritten/`.
+- `songs/cortex-*.ts` are the hand-written songs of the old Cortex Assembly, which the Cinder
+  Tribunal replaced. Nothing uses them.
+- Faction moods. Bastion Charter (amber) are the good guys, military and defensive: brass, snare,
+  marches. The Cinder Tribunal (teal, once Cortex Assembly) is evil, and its music is industrial rock
+  and heavy metal with an evil side: down-tuned palm-muted guitars, anvils and machine glitches, the
+  flat second and the tritone. Its 30 songs are new: `songs/cinder-samples.ts` holds the three
+  approved samples (Black Smelter, Kill Switch, Teeth of the Machine), and `songs/cinder-base.ts` and
+  `songs/cinder-battle.ts` hold the base and battle lists, which include them. `develop.ts` gives
+  teal songs metal hands (guitar solos, organ) and metal drums (anvils, glitches). The Null Choir
+  (violet) is sci-fi, mysterious and evil: drones, wordless voices, cold bells, machine pulses, and
+  nothing Soviet, Arabic or desert. Its music is approved.
+- `studio-hd.ts` and the files it uses (`dsp.ts`, `instruments.ts`, `percussion.ts`, `orchestra.ts`,
+  `tour.ts`) are a test engine with many more instruments. The game does not use it.
+- The audio is not in git. It lives in `soundtrack/<faction>/` and the game plays it from there. To
+  rebuild: `npm run dev`, `node tools/soundtrack-receiver.mjs` (needs ffmpeg), then in the browser
+  console `(await import('/src/game/soundtrack/export.ts')).exportAll()`.
+- `npm run build` copies the three faction folders into `dist/soundtrack/`.
 
 ## Player's wording preferences
 - Headquarters: "Enemies can damage and steal resources but will never be destroyed."
@@ -113,4 +160,4 @@ Passives: +20 HP and +1 armour; +8% speed; +10% experience; +30% pickup range; -
 
 ## Wanted next (not built)
 Custom base screen with room for more buttons; password reset; remembered content folders; offline
-raids, walls, damage states; squad attacks and revenge from the inbox; public hosting with HTTPS.
+raids, walls; squad attacks and revenge from the inbox; public hosting with HTTPS.

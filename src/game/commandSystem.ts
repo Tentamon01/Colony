@@ -24,7 +24,7 @@ export class CommandSystem implements System {
   private readonly status = document.querySelector<HTMLElement>('#status')!;
   private readonly onButton = () => this.deploy();
 
-  constructor(private readonly ground: Ground, private readonly parts: CommandParts, private readonly onDeploy: (x: number, z: number) => void) {}
+  constructor(private readonly ground: Ground, private readonly parts: CommandParts, private readonly onDeploy: (x: number, z: number, restored: boolean) => void) {}
 
   init(scene: Scene): void {
     this.scene = scene;
@@ -107,7 +107,7 @@ export class CommandSystem implements System {
     const hq = this.transform(this.parts.headquarters);
     hq.position = [x, 0, z]; hq.teleported = true;
     this.ground.obstacles.push({ x, z, r: HQ_RADIUS });
-    this.onDeploy(x, z);
+    this.onDeploy(x, z, restored);
     if (!restored) void announce('hq-deployed');
     this.show();
   }

@@ -1,3 +1,6 @@
+import { sfx } from './sound';
+import { Damage } from './damage';
+import type { DamageArt } from './damage';
 import { wear } from './puppet';
 import type { Puppet } from './puppet';
 import type { Raider } from './raid';
@@ -7,7 +10,7 @@ import { wornCameo } from './cameo';
 import { weather } from './art/weather';
 import { announce } from './announce';
 import type { Line } from './announce';
-import { Base, KINDS, harvesterCount, loadValue } from './base';
+import { Base, KINDS, buildTime, harvesterCount, loadValue, ready } from './base';
 import type { Fog } from './fog';
 import { Raids } from './raid';
 import type { Building, Kind } from './base';
@@ -27,6 +30,8 @@ export interface BaseArt {
   place: (mesh: MeshData, position: Vec3) => Entity;
   /** Puts a building up in a skin: its walls and its lights. */
   building: (kind: Kind, skin: number, position: Vec3) => Entity[];
+  /** A building site for one going up: update() with how far along it is (0 to 1), remove() when it is up or gone. */
+  site: (kind: Kind, skin: number, position: Vec3) => Site;
   /** Turns a turret towards what it fires at. */
   aim: (x: number, z: number, tx: number, tz: number) => void;
   /** The model for a build button. */
@@ -37,7 +42,10 @@ export interface BaseArt {
   harvester: MeshData;
   /** Shown under the pointer while placing, and under the selected building. */
   cursor: Entity;
+  damage: DamageArt;
 }
+
+export interface Site { update(progress: number): void; remove(): void }
 
 interface Truck { entity: Entity; home: Building; state: 'toOre' | 'mining' | 'toHome'; path: Point[]; wait: number }
 
@@ -54,6 +62,7 @@ export class BaseSystem implements System {
   private message = '';
   private shown = '';
   private readonly entities = new Map<number, Entity[]>();
+  private readonly sites = new Map<number, Site>();
   private trucks: Truck[] = [];
   private readonly el = (id: string) => document.querySelector<HTMLElement>(id)!;
   private readonly info = document.createElement('span');
@@ -66,8 +75,9 @@ export class BaseSystem implements System {
   private readonly raiderEntities = new Map<Raider, Entity>();
   private readonly wrecks: { entity: Entity; since: number }[] = [];
   private news = { text: '', left: 0 };
+  private readonly damage: Damage;
 
-  constructor(private readonly ground: Ground, private readonly ore: Point[], private readonly art: BaseArt, private readonly save: Save, private readonly faction: FactionId, private readonly fog: Fog) {}
+  constructor(private readonly ground: Ground, private readonly ore: Point[], private readonly art: BaseArt, private readonly save: Save, private readonly faction: FactionId, private readonly fog: Fog) { this.damage = new Damage(art.damage); }
 
   init(scene: Scene): void {
     this.scene = scene;
@@ -96,7 +106,7 @@ export class BaseSystem implements System {
   private readonly store = (): void => {
     const base = this.base;
     if (!base) return;
-    this.save.base = { ...base.hq, buildings: base.buildings.map(({ kind, x, z, rank, spent, health, skin }) => ({ kind, x, z, rank, spent, health, skin })) };
+    this.save.base = { ...base.hq, buildings: base.buildings.map(({ kind, x, z, rank, spent, health, skin, left }) => ({ kind, x, z, rank, spent, health, skin, ...(left ? { left } : {}) })) };
     this.save.seen = this.fog.encode();
     this.save.raidWait = this.raids.wait;
     writeSave(this.save);
@@ -133,6 +143,8 @@ export class BaseSystem implements System {
       if (this.placing) this.put(this.placing, point);
       else { this.selected = base.buildings.find((b) => Math.hypot(point.x - b.x, point.z - b.z) <= b.area.r) ?? null; this.message = ''; }
     }
+    this.damage.update(this.scene, base.buildings, performance.now() / 1000);
+    for (const b of base.buildings) if (b.left) this.sites.get(b.id)?.update(1 - b.left / buildTime(b.kind));
     this.showCursor(point);
     this.showPanel();
   }
@@ -140,6 +152,7 @@ export class BaseSystem implements System {
   fixedUpdate(dt: number): void {
     for (const truck of this.trucks) this.drive(truck, dt);
     if (!this.base) return;
+    for (const b of this.base.step(dt)) this.finish(b);
     if (!this.save.peaceful || this.raids.active) this.raid(dt);
     this.fog.reveal(this.base.hq.x, this.base.hq.z, 12);
     for (const b of this.base.buildings) this.fog.reveal(b.x, b.z, 9);
@@ -148,6 +161,10 @@ export class BaseSystem implements System {
   private raid(dt: number): void {
     this.news.left -= dt;
     const { message, lost } = this.raids.step(dt, this.base!, this.ground.half);
+    if (message.startsWith('Raid')) sfx('siren');
+    if (lost.length) sfx('blast');
+    // Defences firing.
+    if (this.raids.bolts.length) sfx('shot');
     if (message) { this.news = { text: message, left: 6 }; this.el('#alert').textContent = message; const line = LINES.find(([start]) => message.startsWith(start)); if (line) void announce(line[1]); }
     else if (this.news.left <= 0 && this.news.text) { this.news.text = ''; this.el('#alert').textContent = ''; }
     for (const bolt of this.raids.bolts) this.art.aim(bolt.x, bolt.z, bolt.tx, bolt.tz);
@@ -191,19 +208,35 @@ export class BaseSystem implements System {
   private put(kind: Kind, at: Point): void {
     const base = this.base!;
     const refusal = base.refusal(kind, at.x, at.z);
-    if (refusal) { this.message = refusal; void announce(refusal.includes('credits') ? 'no-credits' : 'cannot-build'); return; }
+    if (refusal) { sfx('deny'); this.message = refusal; void announce(refusal.includes('credits') ? 'no-credits' : 'cannot-build'); return; }
     const building = base.build(kind, at.x, at.z)!;
     this.show(building);
     this.placing = null; this.message = '';
-    void announce('construction-complete');
-    this.crew(building);
+    sfx('build');
     this.reroute();
     this.store();
   }
 
-  private show(b: Building): void { this.entities.set(b.id, this.art.building(b.kind, b.skin ?? 0, [b.x, 0, b.z])); }
+  /** The building as it stands: finished, or its site while it is going up. */
+  private show(b: Building): void {
+    if (ready(b)) { this.entities.set(b.id, this.art.building(b.kind, b.skin ?? 0, [b.x, 0, b.z])); return; }
+    const site = this.art.site(b.kind, b.skin ?? 0, [b.x, 0, b.z]);
+    site.update(1 - b.left! / buildTime(b.kind));
+    this.sites.set(b.id, site);
+  }
+
+  private finish(b: Building): void {
+    this.hide(b);
+    this.show(b);
+    sfx('build'); void announce('construction-complete');
+    this.crew(b);
+    this.shown = '';
+    this.store();
+  }
 
   private hide(b: Building): void {
+    this.sites.get(b.id)?.remove();
+    this.sites.delete(b.id);
     for (const e of this.entities.get(b.id) ?? []) this.scene.world.destroy(e);
     this.entities.delete(b.id);
   }
@@ -221,6 +254,7 @@ export class BaseSystem implements System {
 
   private upgrade(): void {
     if (!this.selected || !this.base!.upgrade(this.selected)) return;
+    sfx('build');
     this.crew(this.selected);
     this.store();
   }
@@ -229,6 +263,7 @@ export class BaseSystem implements System {
     const b = this.selected;
     if (!b) return;
     this.base!.sell(b);
+    sfx('sell');
     this.remove(b);
   }
 
@@ -244,7 +279,7 @@ export class BaseSystem implements System {
 
   /** Gives a refinery as many harvesters as its rank allows. */
   private crew(home: Building): void {
-    if (home.kind !== 'refinery') return;
+    if (home.kind !== 'refinery' || !ready(home)) return;
     for (let have = this.trucks.filter((t) => t.home === home).length; have < harvesterCount(home.rank); have++) {
       const start = this.beside(home, home.area.r, have);
       const entity = this.art.placeUnit(this.art.harvester, [start.x, 0, start.z]);
@@ -328,7 +363,7 @@ export class BaseSystem implements System {
     this.showMoney();
     if (this.lowPower && !this.wasLow) void announce('low-power');
     this.wasLow = this.lowPower;
-    const picked = s ? `${buildingName(this.faction, s.kind)}, rank ${s.rank}, ${Math.ceil(s.health)}/${KINDS[s.kind].hp} HP` : '';
+    const picked = s ? `${buildingName(this.faction, s.kind)}, ${s.left ? `building ${Math.floor((1 - s.left / buildTime(s.kind)) * 100)}%` : `rank ${s.rank}`}, ${Math.ceil(s.health)}/${KINDS[s.kind].hp} HP` : '';
     const text = this.message || picked;
     const key = `${text}|${s?.id}|${s?.rank}|${base.credits}|${base.buildings.length}`;
     if (key === this.shown) return;
@@ -336,6 +371,7 @@ export class BaseSystem implements System {
     this.info.textContent = text;
     for (const [kind, b] of this.buildButtons) b.disabled = base.credits < KINDS[kind].cost || (!!KINDS[kind].perk && base.buildings.some((x) => x.kind === kind));
     this.upgradeButton.hidden = this.sellButton.hidden = this.skinButton.hidden = !s;
+    if (s?.left) this.upgradeButton.hidden = true;
     if (s) this.skinButton.textContent = `Skin: ${HQ_SKINS[s.skin ?? 0]!.name}`;
     this.repairButton.hidden = !s || !base.repairPrice(s);
     if (!s) return;

@@ -1,0 +1,217 @@
+/*
+ * Each faction's command panel. ui.css holds the layout; this gives each faction its own body: frame, edge, crest,
+ * meters, buttons and radar bezel. The team colour (--accent) is only trim.
+ */
+#panel .card { min-width: 0; }
+#panel .card .cameo { max-width: 100%; height: auto; aspect-ratio: 1; }
+.crest { position: relative; flex: none; height: 64px; margin: -4px -4px 0; }
+.crest svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.crest span { position: absolute; left: 0; right: 0; bottom: -2px; text-align: center; pointer-events: none; }
+.scope { position: relative; flex: none; }
+.scope #minimap { display: block; }
+.scope b.plate { position: absolute; left: 50%; transform: translateX(-50%); bottom: -9px; padding: 0 8px; font-size: 9px; text-transform: uppercase; letter-spacing: 0.2em; white-space: nowrap; pointer-events: none; }
+.scope i { position: absolute; pointer-events: none; }
+/* The crest stands for the faction; no name or player line under it. */
+[data-faction] #panel header { display: none; }
+
+/* ======================= Bastion Charter: an armoured bulkhead ======================= */
+/* Olive plate in bolted panels, a brass shield crest, toggle-switch tabs with lamps, a drum counter, a bolted radar. */
+body[data-faction='amber'] { --text: #efe8cf; --muted: #b3ad8c; --line: #15170f; --brass: #c9a24e; font-family: "Bahnschrift SemiBold SemiConden", "Bahnschrift", sans-serif; }
+[data-faction='amber'] #panel {
+  border-left: 0; padding: 8px 12px 8px 22px; gap: 7px;
+  background:
+    radial-gradient(circle at 7px 10px, #e0c983 0 2px, #0009 2.5px, transparent 3.5px) 0 0 / 100% 64px repeat-y,
+    linear-gradient(90deg, #1e2116 0 15px, #11130c 15px 17px, transparent 17px),
+    linear-gradient(#0000 0 calc(100% - 2px), #11130c calc(100% - 2px)) 0 0 / 100% 128px,
+    linear-gradient(#ffffff0c 0 1px, #0000 1px) 0 0 / 100% 128px,
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2'/%3E%3CfeColorMatrix values='0 0 0 0 .1 0 0 0 0 .1 0 0 0 0 .05 0 0 0 .35 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E"),
+    linear-gradient(90deg, #3c4230, #2d3223 60%, #262a1d);
+  box-shadow: inset 1px 0 0 #6d7350, -6px 0 18px #000c;
+}
+[data-faction='amber'] .crest span { font-size: 0; }
+[data-faction='amber'] #panel header { justify-content: center; color: var(--brass); font-size: 11px; letter-spacing: 0.2em; border: 0; padding: 0; }
+[data-faction='amber'] button { border-radius: 2px; border: 1px solid #0c0d08; background: linear-gradient(#5b6244, #383d29 55%, #2c3020); box-shadow: inset 1px 1px 0 #ffffff26, inset -1px -2px 0 #0008, 0 2px 0 #0c0d08; }
+[data-faction='amber'] button:hover:not(:disabled) { background: linear-gradient(#6f7754, #454b33 55%, #33382a); color: #fff; border-color: #0c0d08; }
+[data-faction='amber'] button:active:not(:disabled) { transform: translateY(1px); box-shadow: inset 0 2px 3px #000a; }
+[data-faction='amber'] #playSurvivor { color: #1b1407; background: repeating-linear-gradient(45deg, #0000 0 10px, #0001 10px 20px), linear-gradient(#f4d27e, #b98a2e); border: 2px solid #3d2e0e; box-shadow: inset 0 1px 0 #fff6, 0 2px 0 #0c0d08; letter-spacing: 0.16em; }
+/* The credits sit in a recessed drum counter behind glass. */
+[data-faction='amber'] .readout { background: #0d0f09; border: 2px solid #11130c; border-radius: 2px; box-shadow: inset 0 0 0 1px #7a6631, inset 0 3px 6px #000; color: var(--brass); }
+[data-faction='amber'] #credits { color: #f3ead0; font-family: "Consolas", monospace; letter-spacing: 0.12em; text-shadow: none; background: repeating-linear-gradient(90deg, #262a1d 0 15px, #0d0f09 15px 17px), linear-gradient(#fff2 0 45%, #0000 55%); padding: 0 4px; border-radius: 1px; }
+[data-faction='amber'] #power { height: 18px; background: repeating-linear-gradient(90deg, #0000 0 calc(10% - 1px), #c9a24e88 calc(10% - 1px) 10%), #0d0f09; }
+[data-faction='amber'] #powerFill { background: repeating-linear-gradient(90deg, #8fd16a 0 9px, #2c4a1f 9px 11px); box-shadow: 0 0 6px #8fd16a66; }
+/* Tabs are toggle switches; the live one lights its lamp. */
+[data-faction='amber'] #tabs { gap: 4px; padding: 4px; background: #15170f; border: 1px solid #7a6631; }
+[data-faction='amber'] #tabs button { position: relative; padding-top: 10px; }
+[data-faction='amber'] #tabs button::before { content: ''; position: absolute; top: 3px; left: 50%; width: 10px; height: 4px; margin-left: -5px; border-radius: 2px; background: #1a1d12; box-shadow: inset 0 1px 1px #000; }
+[data-faction='amber'] #tabs button.on { background: linear-gradient(#2c3020, #454b33); color: #f3d27e; box-shadow: inset 0 2px 4px #000c; }
+[data-faction='amber'] #tabs button.on::before { background: var(--accent); box-shadow: 0 0 6px var(--accent), 0 0 2px #fff; }
+[data-faction='amber'] #panel section { background: #15170fd9; border: 1px solid #7a6631; border-radius: 0; box-shadow: inset 0 2px 8px #000; }
+[data-faction='amber'] .card { background: linear-gradient(#0000 70%, #0008), radial-gradient(circle at 50% 35%, #59614a, #23271a 75%); }
+[data-faction='amber'] .card small { background: #c9a24e; color: #1b1407; padding: 0 3px; text-shadow: none; }
+[data-faction='amber'] .scope { padding: 10px; margin-bottom: 6px; background: linear-gradient(135deg, #4c5338, #2a2e1f); border: 2px solid #0c0d08; box-shadow: inset 1px 1px 0 #ffffff22, inset 0 0 0 4px #1d2015; }
+[data-faction='amber'] #minimap { border: 2px solid #0c0d08; outline: 0; box-shadow: inset 0 0 16px #000; }
+[data-faction='amber'] .scope i.bolt { width: 7px; height: 7px; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #f2dc9a, #8e6a22 70%); box-shadow: 0 1px 1px #000; }
+[data-faction='amber'] .scope i.bolt:nth-of-type(1) { left: 2px; top: 2px; } [data-faction='amber'] .scope i.bolt:nth-of-type(2) { right: 2px; top: 2px; }
+[data-faction='amber'] .scope i.bolt:nth-of-type(3) { left: 2px; bottom: 2px; } [data-faction='amber'] .scope i.bolt:nth-of-type(4) { right: 2px; bottom: 2px; }
+[data-faction='amber'] .scope b.plate { background: linear-gradient(#f2d58a, #a17a2a); color: #1b1407; border: 1px solid #3d2e0e; }
+
+/* ======================= The Cinder Tribunal: a foundry court ======================= */
+/* Cast black iron split by glowing cracks, a spiked edge, a gear-and-flame crest, a molten crucible meter, iron cut plates. */
+body[data-faction='teal'] { --text: #f2ddd0; --muted: #a88a7f; --line: #000; --ember: #ff6a1a; font-family: "Bahnschrift Condensed", "Arial Narrow", sans-serif; font-size: 14px; }
+[data-faction='teal'] #panel {
+  border: 0; padding: 8px 10px 8px 22px; gap: 7px; overflow: visible;
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='264' height='420'%3E%3Cg fill='none' stroke-linecap='round'%3E%3Cpath d='M40 0l10 40-14 30 22 50-8 40M200 120l-18 30 10 40-20 60 12 50M120 300l14 30-10 40 18 50' stroke='%23ff5a14' stroke-opacity='.35' stroke-width='3'/%3E%3Cpath d='M40 0l10 40-14 30 22 50-8 40M200 120l-18 30 10 40-20 60 12 50M120 300l14 30-10 40 18 50' stroke='%23ffd27a' stroke-opacity='.5' stroke-width='1'/%3E%3C/g%3E%3C/svg%3E"),
+    radial-gradient(ellipse at 50% 110%, #ff4a0a55, #0000 40%),
+    linear-gradient(90deg, #0000 0 14px, #000 14px 16px, #0000 16px),
+    linear-gradient(90deg, #120d0c 0 14px, #231a18 14px, #171110 70%, #0d0909);
+  box-shadow: -8px 0 22px #000;
+}
+/* A row of iron spikes hangs off the left edge, lit from below. */
+[data-faction='teal'] #panel::before { content: ''; position: absolute; left: -11px; top: 0; bottom: 0; width: 14px; pointer-events: none;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='36'%3E%3Cpath d='M14 4L0 18l14 14z' fill='%23231a18' stroke='%23000'/%3E%3Cpath d='M14 12L6 18l8 6z' fill='%23ff5a14' fill-opacity='.45'/%3E%3C/svg%3E") 0 0 / 14px 36px repeat-y; }
+[data-faction='teal'] #panel::after { content: ''; position: absolute; left: 3px; top: 0; bottom: 0; width: 8px; pointer-events: none; background: repeating-linear-gradient(135deg, var(--accent) 0 6px, #0b0808 6px 12px); opacity: 0.85; box-shadow: inset 0 0 0 1px #000; }
+[data-faction='teal'] .crest span { bottom: -6px; font: 400 19px/1 Impact, "Haettenschweiler", "Bahnschrift Condensed", sans-serif; letter-spacing: 0.14em; text-transform: uppercase; color: #ffb26b; text-shadow: 0 0 6px #ff4a0acc, 0 2px 0 #000; }
+[data-faction='teal'] #panel header { justify-content: center; margin-top: 6px; color: var(--muted); font-size: 10px; letter-spacing: 0.25em; border-bottom: 1px solid #ff5a1455; }
+[data-faction='teal'] button { border-radius: 0; border: 0; clip-path: polygon(7px 0, calc(100% - 7px) 0, 100% 7px, 100% calc(100% - 7px), calc(100% - 7px) 100%, 7px 100%, 0 calc(100% - 7px), 0 7px); background: linear-gradient(#3a2e2b, #1a1312 60%, #120c0b); box-shadow: inset 0 1px 0 #ffffff1a, inset 0 -2px 0 #000; }
+[data-faction='teal'] button:hover:not(:disabled) { background: linear-gradient(#5a2a1a, #2a1310 60%, #1a0b09); color: #ffd2a8; box-shadow: inset 0 -2px 0 var(--ember), inset 0 0 10px #ff5a1455; }
+[data-faction='teal'] #playSurvivor { color: #1c0802; letter-spacing: 0.2em; background: linear-gradient(#ffd27a, #ff7a1a 50%, #a8300c); box-shadow: inset 0 1px 0 #fff8, 0 0 14px #ff5a14; animation: smoulder 2.4s ease-in-out infinite; }
+@keyframes smoulder { 50% { filter: brightness(1.15) saturate(1.1); } }
+/* Credits glow in a furnace window; power pours as molten metal along a channel. */
+[data-faction='teal'] .readout { border: 0; clip-path: polygon(10px 0, 100% 0, 100% 100%, 0 100%, 0 10px); background: linear-gradient(#050303, #140908); box-shadow: inset 0 0 0 1px #5a2414, inset 0 -6px 12px #ff4a0a33; color: var(--ember); }
+[data-faction='teal'] #credits { font: 26px/1.1 Impact, "Bahnschrift Condensed", sans-serif; letter-spacing: 0.06em; color: #ffcf7a; text-shadow: 0 0 10px #ff5a14, 0 0 2px #fff3; }
+[data-faction='teal'] #power { height: 16px; background: linear-gradient(#000, #1a0e0b); box-shadow: inset 0 2px 3px #000; }
+[data-faction='teal'] #powerFill { background: linear-gradient(90deg, #8a1a08, #ff5a14 70%, #ffe08a); background-size: 200% 100%; box-shadow: 0 0 10px #ff5a14aa; animation: pour 3s linear infinite; }
+[data-faction='teal'] #power.short #powerFill { background: repeating-linear-gradient(135deg, #ff2a0a 0 6px, #300 6px 12px); animation: none; }
+@keyframes pour { to { background-position: -200% 0; } }
+[data-faction='teal'] #powerText { color: #fff; text-shadow: 0 1px 2px #000; }
+[data-faction='teal'] #tabs { gap: 3px; }
+[data-faction='teal'] #tabs button.on { color: #1c0802; background: linear-gradient(#ffd27a, #ff6a1a 60%, #a8300c); box-shadow: 0 0 10px #ff5a14; }
+[data-faction='teal'] #panel section { border: 0; border-radius: 0; background: #070404e6; box-shadow: inset 0 0 0 1px #3a1a12, inset 0 4px 10px #000; }
+[data-faction='teal'] .card { background: linear-gradient(#0000 60%, #ff4a0a22), radial-gradient(circle at 50% 35%, #3a2e2b, #120c0b 75%); }
+[data-faction='teal'] .card small { color: #ffcf7a; text-shadow: 0 0 4px #ff5a14; }
+[data-faction='teal'] .scope { padding: 9px; margin-bottom: 8px; background: linear-gradient(#2a201e, #0e0a09); clip-path: polygon(14px 0, calc(100% - 14px) 0, 100% 14px, 100% calc(100% - 14px), calc(100% - 14px) 100%, 14px 100%, 0 calc(100% - 14px), 0 14px); box-shadow: inset 0 0 0 2px #000, inset 0 0 0 4px #5a2414; }
+[data-faction='teal'] #minimap { border: 0; outline: 1px solid #ff5a1466; box-shadow: inset 0 0 18px #000; }
+[data-faction='teal'] .scope i.spike { width: 12px; height: 12px; background: #ff5a14; clip-path: polygon(0 0, 100% 0, 0 100%); filter: drop-shadow(0 0 4px #ff5a14); }
+[data-faction='teal'] .scope i.spike:nth-of-type(1) { left: 0; top: 0; } [data-faction='teal'] .scope i.spike:nth-of-type(2) { right: 0; top: 0; transform: scaleX(-1); }
+[data-faction='teal'] .scope i.spike:nth-of-type(3) { left: 0; bottom: 0; transform: scaleY(-1); } [data-faction='teal'] .scope i.spike:nth-of-type(4) { right: 0; bottom: 0; transform: scale(-1); }
+[data-faction='teal'] .scope b.plate { bottom: 1px; color: #ffb26b; font-family: Impact, sans-serif; font-weight: 400; letter-spacing: 0.3em; text-shadow: 0 0 6px #ff4a0a; }
+
+/* ======================= The Null Choir: a void cathedral ======================= */
+/* No metal: dark glass and hairline tracery, a pointed window for a crest, lancet arches for keys, organ-pipe tabs, a round listening radar. */
+body[data-faction='violet'] { --text: #e8e4ff; --muted: #8c86b3; --line: #2c2650; --glow: color-mix(in srgb, var(--accent) 55%, transparent); font-family: "Candara", "Segoe UI", sans-serif; font-size: 14px; }
+[data-faction='violet'] #panel {
+  border: 0; padding: 8px 12px 10px 20px; gap: 8px;
+  background:
+    linear-gradient(90deg, #0000 0 8px, var(--accent) 8px 9px, #0000 9px),
+    radial-gradient(circle at 8.5px 50%, var(--accent) 0 2px, #0000 3px) 0 0 / 100% 90px,
+    radial-gradient(ellipse at 50% 0, color-mix(in srgb, var(--accent) 22%, transparent), #0000 45%),
+    radial-gradient(ellipse at 50% 100%, color-mix(in srgb, var(--accent) 14%, transparent), #0000 40%),
+    repeating-linear-gradient(0deg, #ffffff05 0 1px, #0000 1px 3px),
+    linear-gradient(#0b0918, #040309);
+  box-shadow: -2px 0 18px color-mix(in srgb, var(--accent) 35%, transparent);
+  animation: hum 6s ease-in-out infinite;
+}
+@keyframes hum { 50% { box-shadow: -2px 0 28px color-mix(in srgb, var(--accent) 55%, transparent); } }
+[data-faction='violet'] .crest span { bottom: -10px; font: 300 15px/1 "Candara", "Segoe UI Light", sans-serif; letter-spacing: 0.5em; text-transform: uppercase; color: #fff; text-shadow: 0 0 8px var(--accent); padding-left: 0.5em; }
+[data-faction='violet'] #panel header { justify-content: center; margin-top: 10px; color: var(--muted); font-size: 10px; letter-spacing: 0.3em; border: 0; font-weight: 300; }
+[data-faction='violet'] button { border: 1px solid var(--line); border-radius: 50% 50% 3px 3px / 14px 14px 3px 3px; background: linear-gradient(#17132c, #08060f); box-shadow: none; letter-spacing: 0.14em; font-weight: 300; }
+[data-faction='violet'] button:hover:not(:disabled) { border-color: var(--accent); background: linear-gradient(color-mix(in srgb, var(--accent) 25%, #08060f), #08060f); box-shadow: 0 0 12px var(--glow); color: #fff; }
+[data-faction='violet'] #playSurvivor { color: #fff; font-weight: 400; letter-spacing: 0.3em; border: 1px solid var(--accent); background: radial-gradient(ellipse at 50% 100%, var(--glow), #0000 70%), linear-gradient(#1c1638, #0a0814); box-shadow: 0 0 14px var(--glow), inset 0 0 12px var(--glow); }
+/* Credits float in thin type over a faint sound line; power is a row of lit pipes. */
+[data-faction='violet'] .readout { border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: radial-gradient(ellipse at 50% 100%, color-mix(in srgb, var(--accent) 15%, transparent), #0000 70%); box-shadow: none; color: var(--accent); }
+[data-faction='violet'] #credits { font: 300 26px/1.1 "Candara", "Segoe UI Light", sans-serif; letter-spacing: 0.18em; color: #fff; text-shadow: 0 0 10px var(--accent); }
+[data-faction='violet'] #power { height: 20px; background: repeating-linear-gradient(90deg, #ffffff0a 0 4px, #0000 4px 7px); border: 0; }
+[data-faction='violet'] #powerFill { background: repeating-linear-gradient(90deg, var(--accent) 0 4px, #0000 4px 7px); -webkit-mask: linear-gradient(0deg, #000 30%, #0006); mask: linear-gradient(0deg, #000 30%, #0006); filter: drop-shadow(0 0 4px var(--accent)); }
+[data-faction='violet'] #power.short #powerFill { background: repeating-linear-gradient(90deg, #ff4d7a 0 4px, #0000 4px 7px); }
+[data-faction='violet'] #powerText { font-size: 11px; letter-spacing: 0.2em; color: #fff; text-shadow: 0 0 4px #000, 0 0 8px #000; }
+/* The tabs are organ pipes: tall in the middle, lit when sounding. */
+[data-faction='violet'] #tabs { align-items: end; gap: 4px; height: 58px; }
+[data-faction='violet'] #tabs button { height: 100%; justify-content: flex-end; padding-bottom: 4px; border-radius: 50% 50% 2px 2px / 10px 10px 2px 2px; letter-spacing: 0.04em; }
+[data-faction='violet'] #tabs button:nth-child(1), [data-faction='violet'] #tabs button:nth-child(5) { height: 76%; }
+[data-faction='violet'] #tabs button:nth-child(2), [data-faction='violet'] #tabs button:nth-child(4) { height: 88%; }
+[data-faction='violet'] #tabs button.on { color: #fff; border-color: var(--accent); background: linear-gradient(color-mix(in srgb, var(--accent) 70%, #fff), color-mix(in srgb, var(--accent) 35%, #08060f) 60%, #08060f); box-shadow: 0 0 14px var(--glow); }
+[data-faction='violet'] #panel section { border: 1px solid var(--line); border-radius: 60px 60px 4px 4px / 22px 22px 4px 4px; background: #05040bcc; box-shadow: inset 0 0 22px color-mix(in srgb, var(--accent) 12%, transparent); padding-top: 12px; }
+[data-faction='violet'] .card { border-radius: 50% 50% 3px 3px / 18px 18px 3px 3px; background: radial-gradient(circle at 50% 40%, #241d45, #07060e 75%); }
+[data-faction='violet'] .card small { color: #fff; text-shadow: 0 0 6px var(--accent); }
+[data-faction='violet'] .scope { display: grid; place-items: center; margin: 4px 0 10px; }
+[data-faction='violet'] #minimap { width: 74%; border-radius: 50%; border: 1px solid var(--accent); outline: 0; box-shadow: 0 0 16px var(--glow), inset 0 0 22px #000; }
+[data-faction='violet'] .scope i.ring { inset: 0; margin: auto; width: 82%; aspect-ratio: 1; border-radius: 50%; background: repeating-conic-gradient(var(--accent) 0 0.6deg, #0000 0.6deg 15deg); -webkit-mask: radial-gradient(circle, #0000 64%, #000 65% 70%, #0000 71%); mask: radial-gradient(circle, #0000 64%, #000 65% 70%, #0000 71%); animation: turn 60s linear infinite; }
+@keyframes turn { to { transform: rotate(1turn); } }
+[data-faction='violet'] .scope b.plate { bottom: -8px; color: var(--muted); font-weight: 300; letter-spacing: 0.4em; }
+
+/* ======================= Beyond the panel: menus, the Survivor screen, overlays and settings ======================= */
+#menu .crest { width: 300px; height: 80px; margin: 0 0 4px; }
+#menu h1 { margin: 0 0 6px; }
+
+/* Bastion Charter: field-issue steel, brass nameplates, armour-segment gauges. */
+body[data-faction='amber'] #menu { background: radial-gradient(ellipse at 50% 30%, #0000, #0009 80%), linear-gradient(#0000 0 calc(100% - 2px), #11130c calc(100% - 2px)) 0 0 / 100% 160px, linear-gradient(#3a402c, #23271a); }
+[data-faction='amber'] #menu h1, [data-faction='amber'] #overlay h2, [data-faction='amber'] #settings h2 { padding: 4px 28px; color: #1b1407; font-size: 18px; letter-spacing: 0.2em; text-transform: uppercase; background: radial-gradient(circle at 8px 50%, #3d2e0e 0 2px, #0000 2.5px), radial-gradient(circle at calc(100% - 8px) 50%, #3d2e0e 0 2px, #0000 2.5px), linear-gradient(#f2d58a, #a17a2a); border: 2px solid #3d2e0e; box-shadow: 0 2px 0 #0c0d08; }
+[data-faction='amber'] #menu > button { min-width: 280px; }
+[data-faction='amber'] #overlay { background: radial-gradient(ellipse, #23271acc, #0c0d08ee 75%); }
+[data-faction='amber'] #overlay .choice { background: radial-gradient(circle at 50% 22%, #59614a, #23271a 70%); border: 2px solid #8a7438; border-radius: 2px; box-shadow: inset 0 0 0 1px #0c0d08, 0 3px 0 #0c0d08; }
+[data-faction='amber'] #overlay .choice:hover { border-color: #f2d58a; box-shadow: 0 0 10px #c9a24e88; }
+[data-faction='amber'] .choice .frame { border: 2px solid #8a7438; border-radius: 0; box-shadow: inset 0 0 12px #000, 0 0 0 2px #11130c; }
+[data-faction='amber'] #runHud { left: 50%; right: auto; width: min(720px, 90vw); transform: translateX(-50%); padding: 6px 12px 7px; gap: 5px; background: radial-gradient(circle at 6px 6px, #e0c983 0 1.5px, #0000 2px), radial-gradient(circle at calc(100% - 6px) 6px, #e0c983 0 1.5px, #0000 2px), linear-gradient(#3c4230, #262a1d); border: 2px solid #0c0d08; border-top: 0; box-shadow: inset 0 0 0 1px #7a6631, 0 4px 12px #000a; text-shadow: none; }
+[data-faction='amber'] #runHud .bar { height: 14px; background: #0d0f09; border: 1px solid #7a6631; }
+[data-faction='amber'] #healthFill { background: repeating-linear-gradient(90deg, #d0563f 0 14px, #4a1a10 14px 16px); }
+[data-faction='amber'] #runHud .bar.thin { height: 6px; }
+[data-faction='amber'] #xpFill { background: linear-gradient(#f2d58a, #a17a2a); }
+[data-faction='amber'] #runText { color: #efe8cf; letter-spacing: 0.08em; text-align: center; }
+[data-faction='amber'] #notice { color: #f3d27e; text-align: center; letter-spacing: 0.16em; text-transform: uppercase; }
+[data-faction='amber'] #settings > div { background: radial-gradient(circle at 10px 10px, #e0c983 0 2px, #0000 2.5px), radial-gradient(circle at calc(100% - 10px) 10px, #e0c983 0 2px, #0000 2.5px), radial-gradient(circle at 10px calc(100% - 10px), #e0c983 0 2px, #0000 2.5px), radial-gradient(circle at calc(100% - 10px) calc(100% - 10px), #e0c983 0 2px, #0000 2.5px), linear-gradient(#3c4230, #262a1d); border: 3px double #c9a24e; border-radius: 0; }
+[data-faction='amber'] #settings h2 { align-self: center; }
+
+/* The Cinder Tribunal: a furnace mouth, Impact lettering, cut iron and molten gauges. */
+body[data-faction='teal'] #menu { background: radial-gradient(ellipse at 50% 115%, #ff4a0a88, #0000 55%), radial-gradient(ellipse at 50% 40%, #231a18, #070404 80%); }
+[data-faction='teal'] #menu h1, [data-faction='teal'] #overlay h2, [data-faction='teal'] #settings h2 { font: 400 30px/1.1 Impact, "Bahnschrift Condensed", sans-serif; letter-spacing: 0.12em; text-transform: uppercase; color: #ffb26b; text-shadow: 0 0 10px #ff4a0acc, 0 3px 0 #000; }
+[data-faction='teal'] #menu > button { min-width: 280px; padding: 9px 20px; }
+[data-faction='teal'] #overlay { background: radial-gradient(ellipse at 50% 100%, #5a140588, #000000ee 70%); }
+[data-faction='teal'] #overlay .choice { border: 0; border-radius: 0; clip-path: polygon(14px 0, calc(100% - 14px) 0, 100% 14px, 100% calc(100% - 14px), calc(100% - 14px) 100%, 14px 100%, 0 calc(100% - 14px), 0 14px); background: linear-gradient(#0000 55%, #ff4a0a22), radial-gradient(circle at 50% 22%, #3a2e2b, #0e0a09 70%); box-shadow: inset 0 0 0 1px #5a2414, inset 0 -3px 0 #ff5a1466; }
+[data-faction='teal'] #overlay .choice:hover { box-shadow: inset 0 0 0 1px #ff5a14, inset 0 -4px 0 #ff5a14, inset 0 0 22px #ff4a0a55; }
+[data-faction='teal'] .choice .frame { border: 1px solid #5a2414; clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px); }
+[data-faction='teal'] #runHud { left: 50%; right: auto; width: min(720px, 90vw); transform: translateX(-50%); padding: 7px 18px 8px; gap: 5px; clip-path: polygon(0 0, 100% 0, calc(100% - 14px) 100%, 14px 100%); background: radial-gradient(ellipse at 50% 120%, #ff4a0a44, #0000 60%), linear-gradient(#231a18, #0e0a09); box-shadow: inset 0 -2px 0 #ff5a14aa; }
+[data-faction='teal'] #runHud .bar { height: 12px; border: 0; background: #000; box-shadow: inset 0 0 0 1px #5a2414; clip-path: polygon(6px 0, 100% 0, calc(100% - 6px) 100%, 0 100%); }
+[data-faction='teal'] #healthFill { background: linear-gradient(90deg, #6e0c04, #e0301a 60%, #ffb26b); background-size: 200% 100%; animation: pour 3s linear infinite; box-shadow: 0 0 8px #ff3a14; }
+[data-faction='teal'] #runHud .bar.thin { height: 5px; }
+[data-faction='teal'] #xpFill { background: linear-gradient(90deg, #a8300c, #ffe08a); box-shadow: 0 0 6px #ff8a2a; }
+[data-faction='teal'] #runText { color: #f2ddd0; text-align: center; letter-spacing: 0.06em; }
+[data-faction='teal'] #notice { font: 400 22px Impact, sans-serif; letter-spacing: 0.12em; text-transform: uppercase; color: #ffb26b; text-align: center; text-shadow: 0 0 10px #ff4a0a; }
+[data-faction='teal'] #settings > div { border: 0; border-radius: 0; clip-path: polygon(18px 0, calc(100% - 18px) 0, 100% 18px, 100% calc(100% - 18px), calc(100% - 18px) 100%, 18px 100%, 0 calc(100% - 18px), 0 18px); background: radial-gradient(ellipse at 50% 120%, #ff4a0a44, #0000 55%), linear-gradient(#231a18, #0e0a09); box-shadow: inset 0 0 0 2px #5a2414, inset 0 0 0 4px #000; }
+[data-faction='teal'] #settings select { background: #0a0606; border-color: #5a2414; border-radius: 0; }
+
+/* The Null Choir: a breathing dark, arched glass, hairline gauges and wide, quiet lettering. */
+body[data-faction='violet'] #menu { background: radial-gradient(ellipse at 50% 35%, color-mix(in srgb, var(--accent) 22%, transparent), #0000 55%), repeating-linear-gradient(0deg, #ffffff04 0 1px, #0000 1px 3px), #040309; animation: hum 6s ease-in-out infinite; }
+[data-faction='violet'] #menu h1, [data-faction='violet'] #overlay h2, [data-faction='violet'] #settings h2 { font: 300 24px/1.2 "Candara", "Segoe UI Light", sans-serif; letter-spacing: 0.45em; padding-left: 0.45em; text-transform: uppercase; color: #fff; text-shadow: 0 0 12px var(--accent); }
+[data-faction='violet'] #menu > button { min-width: 280px; padding: 10px 20px; }
+[data-faction='violet'] #overlay { background: radial-gradient(ellipse, color-mix(in srgb, var(--accent) 14%, #05040bcc), #020106ee 75%); backdrop-filter: blur(3px); }
+[data-faction='violet'] #overlay .choice { border: 1px solid var(--line); border-radius: 50% 50% 4px 4px / 46px 46px 4px 4px; padding-top: 20px; background: radial-gradient(circle at 50% 25%, #241d45, #07060e 70%); box-shadow: inset 0 0 22px color-mix(in srgb, var(--accent) 14%, transparent); }
+[data-faction='violet'] #overlay .choice:hover { border-color: var(--accent); box-shadow: 0 0 18px var(--glow), inset 0 0 22px var(--glow); }
+[data-faction='violet'] .choice .frame { border: 1px solid var(--accent); border-radius: 50%; box-shadow: 0 0 12px var(--glow), inset 0 0 14px #000; }
+[data-faction='violet'] .choice .kind { align-self: center; letter-spacing: 0.3em; }
+[data-faction='violet'] .choice small { top: auto; bottom: 6px; right: 50%; transform: translateX(50%); }
+[data-faction='violet'] .choice .stats { color: #e8e4ff; background: #07060e; border-color: var(--line); }
+[data-faction='violet'] #overlay .choice { padding-bottom: 24px; }
+[data-faction='violet'] #runHud { left: 50%; right: auto; width: min(640px, 86vw); transform: translateX(-50%); gap: 6px; text-shadow: 0 0 6px #000; }
+[data-faction='violet'] #runHud .bar { height: 8px; border: 0; background: repeating-linear-gradient(90deg, #ffffff12 0 3px, #0000 3px 5px); }
+[data-faction='violet'] #healthFill { background: repeating-linear-gradient(90deg, #ff6b9a 0 3px, #0000 3px 5px); filter: drop-shadow(0 0 4px #ff6b9a); }
+[data-faction='violet'] #runHud .bar.thin { height: 2px; background: #ffffff14; }
+[data-faction='violet'] #xpFill { background: var(--accent); box-shadow: 0 0 8px var(--accent); }
+[data-faction='violet'] #runText { color: #e8e4ff; text-align: center; font-weight: 300; letter-spacing: 0.22em; font-size: 12px; }
+[data-faction='violet'] #notice { text-align: center; font-weight: 300; letter-spacing: 0.4em; text-transform: uppercase; color: #fff; text-shadow: 0 0 12px var(--accent); }
+[data-faction='violet'] #settings { backdrop-filter: blur(3px); }
+[data-faction='violet'] #settings > div { border: 1px solid var(--accent); border-radius: 50% 50% 6px 6px / 70px 70px 6px 6px; padding-top: 40px; background: radial-gradient(ellipse at 50% 0, color-mix(in srgb, var(--accent) 22%, transparent), #0000 50%), linear-gradient(#0b0918, #040309); box-shadow: 0 0 28px var(--glow); }
+[data-faction='violet'] #settings select { background: #07060e; border-color: var(--line); border-radius: 4px; }
+
+/* First launch: each faction is offered in its own look. */
+#menu .factions { display: flex; flex-wrap: wrap; justify-content: center; gap: 18px; }
+#menu .faction { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 12px; width: 230px; height: 200px; padding: 16px 12px 18px; text-transform: none; }
+#menu .faction .crest { width: 200px; height: 64px; margin: 0; }
+#menu .faction strong { font-size: 15px; }
+#menu .faction[data-wear='amber'] { font-family: "Bahnschrift SemiBold SemiConden", "Bahnschrift", sans-serif; color: #1b1407; border: 3px double #c9a24e; border-radius: 0; background: radial-gradient(circle at 10px 10px, #e0c983 0 2px, #0000 2.5px), radial-gradient(circle at calc(100% - 10px) 10px, #e0c983 0 2px, #0000 2.5px), linear-gradient(#0000 60%, #c9a24e 60% 64%, #0000 64%), linear-gradient(#4c5338, #262a1d); }
+#menu .faction[data-wear='amber'] strong { padding: 2px 12px; letter-spacing: 0.16em; text-transform: uppercase; background: linear-gradient(#f2d58a, #a17a2a); border: 1px solid #3d2e0e; }
+#menu .faction[data-wear='teal'] { border: 0; border-radius: 0; clip-path: polygon(18px 0, calc(100% - 18px) 0, 100% 18px, 100% 100%, 0 100%, 0 18px); background: radial-gradient(ellipse at 50% 120%, #ff4a0a77, #0000 60%), linear-gradient(#2a201e, #0e0a09); box-shadow: inset 0 0 0 2px #5a2414; }
+#menu .faction[data-wear='teal'] strong { font: 400 22px Impact, "Bahnschrift Condensed", sans-serif; letter-spacing: 0.1em; text-transform: uppercase; color: #ffb26b; text-shadow: 0 0 8px #ff4a0a; }
+#menu .faction[data-wear='violet'] { border: 1px solid var(--accent); border-radius: 50% 50% 6px 6px / 60px 60px 6px 6px; background: radial-gradient(ellipse at 50% 30%, color-mix(in srgb, var(--accent) 30%, transparent), #0000 60%), linear-gradient(#0b0918, #040309); box-shadow: 0 0 18px color-mix(in srgb, var(--accent) 50%, transparent); }
+#menu .faction[data-wear='violet'] strong { font: 300 16px "Candara", "Segoe UI Light", sans-serif; letter-spacing: 0.4em; text-transform: uppercase; color: #fff; text-shadow: 0 0 10px var(--accent); }
+#menu .faction:hover { filter: brightness(1.2); transform: translateY(-2px); }

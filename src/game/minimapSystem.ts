@@ -3,28 +3,43 @@ import type { Entity, Scene, System } from '@engine/index';
 import type { Fog } from './fog';
 import type { Ground, Point } from './ground';
 
-/** The map in the panel. A click moves the camera there. It goes dark when power runs short. */
+/** The map in the panel. Holding the left button moves the camera with the pointer until it is let go. It goes dark when power runs short. */
 export class MinimapSystem implements System {
   readonly name = 'minimap';
   private scene!: Scene;
   private readonly canvas = document.querySelector<HTMLCanvasElement>('#minimap')!;
-  private readonly onClick: (e: MouseEvent) => void;
+  private readonly onPress: (e: PointerEvent) => void;
+  private readonly onMove: (e: PointerEvent) => void;
 
   constructor(
     private readonly ground: Ground, private readonly ore: Point[], private readonly vehicle: Entity,
     private readonly view: () => Point, look: (x: number, z: number) => void, private readonly dark: () => boolean, private readonly fog: Fog,
   ) {
-    this.onClick = (e) => {
+    const follow = (e: PointerEvent) => {
       const r = this.canvas.getBoundingClientRect();
       // The drawing is square and centred in its box.
       const side = Math.min(r.width, r.height);
       const at = (v: number, box: number) => ((v - (box - side) / 2) / side - 0.5) * ground.half * 2;
       look(at(e.clientX - r.left, r.width), at(e.clientY - r.top, r.height));
     };
+    // The canvas keeps the pointer while the button is down, so dragging off the edge still steers.
+    this.onPress = (e) => {
+      if (e.button !== 0) return;
+      this.canvas.setPointerCapture(e.pointerId);
+      follow(e);
+    };
+    this.onMove = (e) => { if (this.canvas.hasPointerCapture(e.pointerId) && e.buttons & 1) follow(e); };
   }
 
-  init(scene: Scene): void { this.scene = scene; this.canvas.addEventListener('click', this.onClick); }
-  dispose(): void { this.canvas.removeEventListener('click', this.onClick); }
+  init(scene: Scene): void {
+    this.scene = scene;
+    this.canvas.addEventListener('pointerdown', this.onPress);
+    this.canvas.addEventListener('pointermove', this.onMove);
+  }
+  dispose(): void {
+    this.canvas.removeEventListener('pointerdown', this.onPress);
+    this.canvas.removeEventListener('pointermove', this.onMove);
+  }
 
   update(): void {
     const g = this.canvas.getContext('2d')!;

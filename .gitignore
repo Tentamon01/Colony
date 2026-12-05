@@ -1,2 +1,4 @@
 node_modules/
 dist/
+/soundtrack/
+__pycache__/

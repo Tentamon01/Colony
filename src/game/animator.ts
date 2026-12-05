@@ -1,6 +1,7 @@
 /** Turns, swings and floats the moving parts of buildings, and sends smoke up their chimneys. */
 import { Transform, quatYaw } from '@engine/index';
 import type { Entity, Scene, System, Vec3 } from '@engine/index';
+import { SLIDE } from './art/moving';
 import type { Motion } from './art/moving';
 
 interface Item { entity: Entity; at: Vec3; motion: Motion | 'smoke'; speed: number; phase: number; home?: string }
@@ -32,7 +33,23 @@ export class Animator implements System {
       if (!t) return false;
       const a = this.time * speed + phase;
       const aim = home ? this.aims.get(home) : undefined;
-      if (aim && aim.until > this.time) t.rotation = quatYaw(aim.yaw);
+      if (aim && aim.until > this.time) {
+        // The gun slams back along its line a few times a second as it fires.
+        const kick = 0.11 * Math.max(0, 1 - ((this.time * 5) % 1) * 2.5);
+        t.rotation = quatYaw(aim.yaw);
+        t.position = [at[0] - Math.cos(aim.yaw) * kick, at[1], at[2] + Math.sin(aim.yaw) * kick];
+        return true;
+      }
+      if (home) t.position = [at[0], at[1], at[2]];
+      if (motion === 'piston') t.position = [at[0], at[1] + Math.sin(a) * 0.14, at[2]];
+      else if (motion === 'wave') t.rotation = quatYaw(Math.sin(a) * 0.3 + Math.sin(a * 2.3) * 0.12);
+      else if (motion === 'pulse') { const k = 1 + Math.sin(a) * 0.09; t.scale = [k, k, k]; }
+      else if (motion === 'blink') { const k = a % 6.28 < 3.6 ? 1 : 0.35; t.scale = [k, k, k]; }
+      else if (motion === 'slide') {
+        const z = at[2] + ((a / 6.28) % 1) * SLIDE;
+        if (z < t.position[2]) t.teleported = true;
+        t.position = [at[0], at[1], z];
+      }
       else if (motion === 'spin') t.rotation = quatYaw(a);
       else if (motion === 'sweep') t.rotation = quatYaw(Math.sin(a) * 1.1);
       else if (motion === 'bob') { t.position = [at[0], at[1] + Math.sin(a) * 0.09, at[2]]; t.rotation = quatYaw(a * 0.5); }

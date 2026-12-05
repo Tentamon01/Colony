@@ -1,7 +1,7 @@
 /** Pose-by-pose animation: every clip is a handful of whole models, swapped in turn, to suit the pixel look. */
 import type { MeshData } from '@engine/index';
 
-export const CLIPS = { idle: { frames: 2, rate: 1.6 }, walk: { frames: 4, rate: 9 }, attack: { frames: 2, rate: 10 }, walkAttack: { frames: 4, rate: 9 }, death: { frames: 4, rate: 7 } } as const;
+export const CLIPS = { idle: { frames: 4, rate: 3.2 }, walk: { frames: 8, rate: 10 }, attack: { frames: 4, rate: 20 }, walkAttack: { frames: 8, rate: 10 }, death: { frames: 6, rate: 9 } } as const;
 export type Clip = keyof typeof CLIPS;
 /** `t` is how far through the clip, from 0 up to (not reaching) 1. */
 export interface Pose { clip: Clip; t: number }

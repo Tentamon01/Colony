@@ -2,7 +2,12 @@
 import { merge, translate } from '@engine/index';
 import type { MeshData, Vec3 } from '@engine/index';
 
-export type Motion = 'spin' | 'sweep' | 'bob' | 'flicker';
+/**
+ * piston: up and down. wave: a flag about its pole. pulse: swells and shrinks. blink: a warning light.
+ * slide: creeps along z by one spacing (SLIDE) and starts again, so a row of equal pieces looks like a moving belt.
+ */
+export type Motion = 'spin' | 'sweep' | 'bob' | 'flicker' | 'piston' | 'wave' | 'pulse' | 'blink' | 'slide';
+export const SLIDE = 0.22;
 /** `mesh` and `glow` are drawn round `at`, a point of the building. `speed` is in radians a second. */
 export interface Moving { mesh?: MeshData; glow?: MeshData; at: Vec3; motion: Motion; speed: number; finish?: 'dish'; aims?: boolean }
 export interface Parts { p: MeshData[]; g: MeshData[]; m: Moving[]; smoke: Vec3[] }

@@ -5,11 +5,15 @@ import {
 import type { InstancedMeshData, MeshData, Quat, Vec3 } from '@engine/index';
 import { selectionRing } from '../art/structures';
 import { factionBuilding, still } from '../art/buildings';
-import { plating, skin as skinned } from '../art/surface';
+import { grime, plating, skin as skinned } from '../art/surface';
+import { openSettings, settings, sfx } from '../sound';
+import { damageNumbers } from './damageNumbers';
 import { announce } from '../announce';
 import { pickPicture } from '../art/pickIcons';
 import { MAX_PIPS, card } from './cards';
 import { CLIPS, frameAt } from '../art/clips';
+import { MuzzleFlashes } from '../muzzle';
+import { unitAura } from '../auras';
 import type { Clip } from '../art/clips';
 import { puppet, wear } from '../puppet';
 import { weather } from '../art/weather';
@@ -23,12 +27,14 @@ import { canBuild, isUnlocked, recordRun } from '../progression';
 import type { Save } from '../progression';
 import { writeSave } from '../storage';
 import { awayRaid } from './awayRaid';
-import { droneModel, enemyModel, oreHauler, unitModel } from '../art/units';
+import { droneModel, enemyModel, oreHauler } from '../art/units';
+import { smoothMeshes, unitMesh } from '../art/smoothUnits';
 import { ARMIES, enemyFaction } from './stages';
 import type { Stage } from './stages';
 import type { BigMap } from '../maps';
 import { BUILDS, EVENTS, PASSIVES, RUN_SECONDS, Sim, TIERS, UNIT_STATS, WEAPONS, experienceNeeded } from './sim';
 import type { BuildId, Choice, Difficulty, PassiveId, WeaponId } from './sim';
+import { clearEffects } from '../effects';
 
 const OFFSET: Vec3 = [30, 34, 30];
 
@@ -37,6 +43,8 @@ const el = (id: string) => document.querySelector<HTMLElement>(id)!;
 
 export class RunScene extends Scene {
   constructor(private readonly profile: Profile, private readonly save: Save, private readonly slot: number, private readonly difficulty: Difficulty, private readonly stage: Stage, private readonly area: BigMap) { super(); }
+
+  protected override onExit(): void { clearEffects(); }
 
   protected onEnter(): void {
     const r = this.engine.renderer;
@@ -79,9 +87,12 @@ export class RunScene extends Scene {
 
     const sim = new Sim({ seed: Date.now(), half: HALF, obstacles, ore: area.ore, slot: this.slot, difficulty: this.difficulty, stageHealth: this.stage.health, bonus: perks(this.save.base?.buildings ?? []), unlocked: (u) => isUnlocked(this.save, u) });
     const unitSkin = r.createMaterial({ vertexColors: true, flatShading: true, map: plating(7), bumpScale: 0.015, roughness: 0.7, metalness: 0.2 });
-    const poses = puppet(r, (pose) => skinned(weather(unitModel(faction.id, this.slot, faction.accent, pose), 3, 0.4)));
-    const player = place(skinned(weather(unitModel(faction.id, this.slot, faction.accent), 3, 0.4)), [0, 0, 0]);
-    this.world.get(player, MeshRenderer)!.material = unitSkin;
+    const poses = puppet(r, (pose) => unitMesh(faction.id, this.slot, faction.accent, pose, 3));
+    const flashes = new MuzzleFlashes();
+    const playerAura = unitAura(faction.id, this.slot, faction.accent);
+    const standing = unitMesh(faction.id, this.slot, faction.accent, undefined, 3);
+    const player = place(standing, [0, 0, 0]);
+    this.world.get(player, MeshRenderer)!.material = smoothMeshes.has(standing) ? r.createMaterial({ vertexColors: true, map: grime(5), bumpScale: 0.01, roughness: 0.7, metalness: 0.25 }) : unitSkin;
     const aura = place(selectionRing(faction.accent, 1), [0, 0.15, 0]);
 
     // One batch for each pose of each tier.
@@ -100,7 +111,7 @@ export class RunScene extends Scene {
     const fields = many(crystals(map.seed), area.ore.length);
     const plated = r.createMaterial({ vertexColors: true, flatShading: true, map: plating(), bumpScale: 0.03, roughness: 0.75, metalness: 0.15 });
     const built = (kind: 'refinery' | 'gunPost', seed: number, capacity: number) => {
-      const m = many(skinned(weather(still(factionBuilding(faction.id, faction.accent, kind)), seed, 0.45)), capacity, plated);
+      const m = many(skinned(weather(still(factionBuilding(faction.id, faction.accent, kind, 0, true)), seed, 0.45)), capacity, plated);
       m.castShadow = true;
       return m;
     };
@@ -190,7 +201,7 @@ export class RunScene extends Scene {
         ['Cancel', resume],
       ]);
     };
-    const pause = () => { paused = true; dialog('Paused', [], [['Resume', resume], ['End run', () => { overlay.hidden = true; finish(); }]]); };
+    const pause = () => { paused = true; dialog('Paused', [], [['Resume', resume], ['Settings', openSettings], ['End run', () => { overlay.hidden = true; finish(); }]]); };
 
     /** The way the player wants to go, on the ground. Screen right is (1, 0, -1), screen up is (-1, 0, -1). */
     const wanted = () => {
@@ -211,6 +222,20 @@ export class RunScene extends Scene {
 
     const fog = new Fog(HALF);
     const paintFog = fogTiles(this.world, r, fog);
+    const paintHits = damageNumbers(r);
+
+    // Sound follows what changed in the rules since the last picture.
+    const heard = { shots: 0, kills: 0, level: 1, health: sim.health, pickups: 0, flashes: new Set<object>() };
+    const listen = () => {
+      if (sim.shots.length > heard.shots) sfx('shot');
+      for (const f of sim.flashes) if (!heard.flashes.has(f)) sfx(f.radius ? 'blast' : 'zap');
+      heard.flashes = new Set(sim.flashes);
+      if (sim.kills > heard.kills) sfx('kill');
+      if (sim.level > heard.level) sfx('level');
+      if (sim.health < heard.health - 0.5) { sfx('hurt'); heard.health = sim.health; } else if (sim.health > heard.health) heard.health = sim.health;
+      if (sim.pickups.length < heard.pickups) sfx('pickup');
+      heard.shots = sim.shots.length; heard.kills = sim.kills; heard.level = sim.level; heard.pickups = sim.pickups.length;
+    };
 
     this.addSystem({
       name: 'run',
@@ -226,6 +251,8 @@ export class RunScene extends Scene {
         if (sim.over && (sim.over === 'won' || performance.now() - fell > 1200)) finish();
         else if (sim.choices && overlay.hidden) levelUp(sim.choices);
 
+        listen();
+        paintHits(settings.damageNumbers && overlay.hidden ? sim.hits : [], sim.time);
         const p = sim.player;
         fog.reveal(p.x, p.z, 13);
         paintFog();
@@ -233,8 +260,13 @@ export class RunScene extends Scene {
         const moved = Math.hypot(p.x - t.position[0], p.z - t.position[2]) > 0.001;
         const shooting = sim.enemies.some((e) => Math.hypot(e.x - p.x, e.z - p.z) < 7);
         if (fell) wear(this.world, player, poses, 'death', (performance.now() - fell) / 1000);
-        else wear(this.world, player, poses, moved ? (shooting ? 'walkAttack' : 'walk') : shooting ? 'attack' : 'idle', performance.now() / 1000);
+        else {
+          const clip = moved ? (shooting ? 'walkAttack' : 'walk') : shooting ? 'attack' : 'idle';
+          wear(this.world, player, poses, clip, performance.now() / 1000);
+          flashes.update('player', faction.id, this.slot, clip, performance.now() / 1000, [p.x, 0, p.z], p.facing);
+        }
         t.position = [p.x, 0, p.z]; t.rotation = quatYaw(p.facing); t.teleported = true;
+        if (fell) playerAura?.end(); else playerAura?.move([p.x, 0, p.z], p.facing);
         const a = this.world.get(aura, Transform)!;
         this.world.get(aura, MeshRenderer)!.visible = sim.weapons.has('aura');
         a.position = [p.x, 0.15, p.z]; a.scale = [sim.auraRadius, 1, sim.auraRadius]; a.teleported = true;

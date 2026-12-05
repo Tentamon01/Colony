@@ -4,14 +4,23 @@ import type { BaseSystem } from './baseSystem';
 import type { Fog } from './fog';
 import type { Ground, Point } from './ground';
 import { icon } from './icons';
+import { sfx } from './sound';
 import { wear } from './puppet';
 import type { Puppet } from './puppet';
 import { announce } from './announce';
 import type { IconName } from './icons';
 import { Troops } from './troops';
 import type { Order, Troop, TroopKind } from './troops';
+import { MuzzleFlashes } from './muzzle';
+import { unitAura } from './auras';
+import type { HeldEffect } from './effects';
 
-export interface TroopArt { place: (mesh: MeshData, position: Vec3) => Entity; models: Record<TroopKind, MeshData>; ring: MeshData; puppets: Record<TroopKind, Puppet> }
+export interface TroopArt {
+  place: (mesh: MeshData, position: Vec3) => Entity; models: Record<TroopKind, MeshData>; ring: MeshData; puppets: Record<TroopKind, Puppet>;
+  /** Which faction's unit, in which slot and colour, each kind is drawn as: it says which muzzle flash its shots make
+   * and whether it carries an aura. */
+  gunners: Record<TroopKind, { faction: string; slot: number; accent: number }>;
+}
 
 /** Selecting troops (click or drag a box), right-click to move, and the order buttons. */
 export class TroopSystem implements System {
@@ -19,8 +28,9 @@ export class TroopSystem implements System {
   private scene!: Scene;
   readonly troops: Troops;
   private readonly selected = new Set<number>();
-  private readonly shown = new Map<number, { body: Entity; ring: Entity; troop: Troop }>();
+  private readonly shown = new Map<number, { body: Entity; ring: Entity; troop: Troop; aura?: HeldEffect }>();
   private readonly fallen: { body: Entity; kind: TroopKind; since: number }[] = [];
+  private readonly flashes = new MuzzleFlashes();
   private patrolling = false;
   private from: { x: number; y: number } | null = null;
   private rightDrag = 0;
@@ -92,11 +102,12 @@ export class TroopSystem implements System {
     const world = this.scene.world;
     const alive = new Map<number, Troop>(this.troops.list.map((t) => [t.id, t]));
     const now = performance.now() / 1000;
+    if (this.troops.list.some((t) => t.firing)) sfx('shot');
     for (const [id, e] of this.shown) if (!alive.has(id)) {
       void announce('unit-lost');
       // Killed troops fall where they stood; those dismissed with their barracks just go.
       if (e.troop.health <= 0) this.fallen.push({ body: e.body, kind: e.troop.kind, since: now }); else world.destroy(e.body);
-      world.destroy(e.ring); this.shown.delete(id); this.selected.delete(id);
+      world.destroy(e.ring); this.shown.delete(id); this.selected.delete(id); this.flashes.forget(id); e.aura?.end();
     }
     for (let i = this.fallen.length - 1; i >= 0; i--) {
       const f = this.fallen[i]!;
@@ -105,11 +116,19 @@ export class TroopSystem implements System {
     }
     for (const t of alive.values()) {
       let e = this.shown.get(t.id);
-      if (!e) { e = { body: this.art.place(this.art.models[t.kind], [t.x, 0, t.z]), ring: this.art.place(this.art.ring, [t.x, 0.1, t.z]), troop: t }; this.shown.set(t.id, e); }
+      if (!e) {
+        const g = this.art.gunners[t.kind], aura = unitAura(g.faction, g.slot, g.accent);
+        e = { body: this.art.place(this.art.models[t.kind], [t.x, 0, t.z]), ring: this.art.place(this.art.ring, [t.x, 0.1, t.z]), troop: t, ...(aura ? { aura } : {}) };
+        this.shown.set(t.id, e);
+      }
       const body = world.get(e.body, Transform)!, ring = world.get(e.ring, Transform)!;
       const moved = Math.hypot(t.x - body.position[0], t.z - body.position[2]) > 0.001;
-      wear(world, e.body, this.art.puppets[t.kind], moved ? (t.firing ? 'walkAttack' : 'walk') : t.firing ? 'attack' : 'idle', now + t.id * 0.37);
+      const clip = moved ? (t.firing ? 'walkAttack' : 'walk') : t.firing ? 'attack' : 'idle';
+      wear(world, e.body, this.art.puppets[t.kind], clip, now + t.id * 0.37);
+      const gunner = this.art.gunners[t.kind];
+      this.flashes.update(t.id, gunner.faction, gunner.slot, clip, now + t.id * 0.37, [t.x, 0, t.z], t.facing);
       body.position = [t.x, 0, t.z]; body.rotation = quatYaw(t.facing); body.teleported = true;
+      e.aura?.move([t.x, 0, t.z], t.facing);
       ring.position = [t.x, 0.1, t.z]; ring.teleported = true;
       world.get(e.ring, MeshRenderer)!.visible = this.selected.has(t.id);
     }

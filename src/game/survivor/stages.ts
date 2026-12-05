@@ -21,7 +21,7 @@ export const stageOpen = (save: Save, n: number): boolean => STAGES.every((s) =>
 export const ARMIES: Record<FactionId, { name: string; color: number; midBoss: string; finalBoss: string }> = {
   amber: { name: 'Charter strikers', color: 0xc07a22, midBoss: 'The Overseer', finalBoss: 'The Great Furnace' },
   teal: { name: 'Assembly enforcers', color: 0x1f8f84, midBoss: 'The Marshal', finalBoss: 'The Tide Engine' },
-  violet: { name: 'Union irregulars', color: 0x7348b8, midBoss: 'The Foreman', finalBoss: 'The Long Crawler' },
+  violet: { name: 'Choir thralls', color: 0x7348b8, midBoss: 'The Precentor', finalBoss: 'The Silent Leviathan' },
 };
 
 /** You never fight your own faction: each stage takes one of the other two. */

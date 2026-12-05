@@ -6,6 +6,7 @@ import type { Stage } from './stages';
 import { stageMaps } from '../maps';
 import type { BigMap } from '../maps';
 import type { Difficulty } from './sim';
+import { crestOf } from '../hudSkin';
 
 /** Which of your units goes out, and how hard it is. */
 export function runSetup(save: Save, faction: FactionId): Promise<{ unit: number; difficulty: Difficulty; stage: Stage; area: BigMap }> {
@@ -14,7 +15,7 @@ export function runSetup(save: Save, faction: FactionId): Promise<{ unit: number
     new Promise<T>((resolve) => {
       const heading = document.createElement('h1');
       heading.textContent = title;
-      menu.replaceChildren(heading, ...items.map(([text, value]) => {
+      menu.replaceChildren(crestOf(faction), heading, ...items.map(([text, value]) => {
         const b = Object.assign(document.createElement('button'), { type: 'button', textContent: text });
         b.addEventListener('click', () => resolve(value));
         return b;

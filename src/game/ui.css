@@ -7,13 +7,13 @@ button { cursor: pointer; }
 button:hover:not(:disabled) { border-color: var(--accent); }
 button:disabled { opacity: 0.45; cursor: default; }
 #game { display: block; width: 100%; height: 100%; image-rendering: pixelated; outline: none; }
-body.playing #game { margin-left: 264px; width: calc(100% - 264px); }
+body.playing #game { width: calc(100% - 264px); }
 
 #menu { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 16px; background: radial-gradient(circle at 50% 0, #1d2433, var(--bg) 65%); }
 #menu form { display: flex; gap: 8px; }
 #menu > button { min-width: 200px; border-width: 2px; }
 
-#panel { position: fixed; left: 0; top: 0; bottom: 0; width: 264px; display: flex; flex-direction: column; gap: 8px; padding: 10px; background: var(--bg); border-right: 2px solid var(--accent); }
+#panel { position: fixed; right: 0; top: 0; bottom: 0; width: 264px; display: flex; flex-direction: column; gap: 8px; padding: 10px; background: var(--bg); border-left: 2px solid var(--accent); }
 #panel header { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
 #credits { font-size: 22px; }
 #power { position: relative; height: 20px; background: var(--panel); border: 1px solid var(--line); }
@@ -33,8 +33,8 @@ body.playing #game { margin-left: 264px; width: calc(100% - 264px); }
 #minimap { width: 100%; aspect-ratio: 1; max-height: 32vh; object-fit: contain; border: 1px solid var(--line); cursor: crosshair; }
 
 #hud { position: fixed; left: 12px; bottom: 12px; display: flex; gap: 12px; align-items: center; text-shadow: 0 1px 2px #000; }
-body.playing #hud { left: 276px; }
 
+#hits { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 #runHud { position: fixed; left: 12px; right: 12px; top: 10px; display: flex; flex-direction: column; gap: 4px; text-shadow: 0 1px 2px #000; pointer-events: none; }
 .bar { height: 12px; background: #000a; border: 1px solid var(--line); }
 .bar.thin { height: 6px; }
@@ -57,7 +57,7 @@ body { font-family: "Bahnschrift", "Segoe UI", sans-serif; font-size: 13px; }
 button { background: linear-gradient(#343a41, #1f2327); border-color: #0a0c0e; box-shadow: var(--bevel); text-transform: uppercase; letter-spacing: 0.04em; }
 button:hover:not(:disabled) { background: linear-gradient(#424a52, #272c31); color: #fff; }
 button:active:not(:disabled) { box-shadow: inset 2px 2px 4px #000c; }
-#panel { background: repeating-linear-gradient(115deg, #ffffff05 0 2px, transparent 2px 7px), linear-gradient(90deg, #1b1f23, #15181b); border-right: 3px solid #0a0c0e; box-shadow: inset -2px 0 0 var(--accent), 4px 0 18px #000a; gap: 7px; padding: 8px 10px; }
+#panel { background: repeating-linear-gradient(115deg, #ffffff05 0 2px, transparent 2px 7px), linear-gradient(90deg, #1b1f23, #15181b); border-left: 3px solid #0a0c0e; box-shadow: inset 2px 0 0 var(--accent), -4px 0 18px #000a; gap: 7px; padding: 8px 10px; }
 #panel header { text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); border-bottom: 1px solid var(--line); padding-bottom: 5px; }
 #playSurvivor { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 8px; font-weight: 700; color: #1a1206; background: linear-gradient(#ffc452, #c87d12); }
 #playSurvivor:hover:not(:disabled) { background: linear-gradient(#ffd477, #dc8d1c); color: #000; }
@@ -106,3 +106,12 @@ button:active:not(:disabled) { box-shadow: inset 2px 2px 4px #000c; }
 .choice .stats { display: flex; flex-direction: column; align-self: stretch; padding: 5px 4px; background: #05070899; border: 1px solid #000; color: #ffd36a; font-size: 11px; text-transform: none; }
 .choice .pair { font-size: 10px; color: var(--muted); text-transform: none; margin-top: auto; }
 .choice small { position: absolute; top: 6px; right: 8px; color: #ffd36a; }
+
+#settings { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; background: #000b; }
+#settings > div { display: flex; flex-direction: column; gap: 12px; width: 380px; padding: 18px; background: linear-gradient(#1b1f23, #15181b); border: 2px solid var(--accent); box-shadow: 0 0 24px #000; }
+#settings h2 { margin: 0; text-align: center; text-transform: uppercase; letter-spacing: 0.08em; }
+#settings label { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+#settings input, #settings select { width: 230px; accent-color: var(--accent); }
+#settings select { background: #101315; color: var(--text); border: 1px solid var(--line); padding: 4px; }
+#panel footer { flex-wrap: wrap; justify-content: space-between; gap: 6px; }
+#panel footer label { flex-basis: 100%; }

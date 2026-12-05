@@ -83,3 +83,44 @@ export function mesh(): HTMLCanvasElement {
   }
   return canvas;
 }
+
+/**
+ * The surface for smooth models made in Blender: wear with no seams or rivets, since those are modelled.
+ * Soft blotches, fine scratches and small ragged chips; light grey so it shades the model's own colours.
+ */
+export function grime(seed = 5): HTMLCanvasElement {
+  const size = 256, random = makeRandom(seed);
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const g = canvas.getContext('2d')!;
+  g.fillStyle = 'rgb(228,228,228)';
+  g.fillRect(0, 0, size, size);
+  /** Draws at (x, y) and again across each edge, so the picture repeats without a join. */
+  const wrap = (x: number, y: number, draw: (x: number, y: number) => void) => {
+    for (const dx of [-size, 0, size]) for (const dy of [-size, 0, size]) draw(x + dx, y + dy);
+  };
+  for (let i = 0; i < 40; i++) {
+    const x = random() * size, y = random() * size, r = 10 + random() * 40, v = random() < 0.6 ? 150 + random() * 60 : 245;
+    wrap(x, y, (px, py) => {
+      const fade = g.createRadialGradient(px, py, 0, px, py, r);
+      fade.addColorStop(0, `rgba(${v},${v},${v},0.22)`);
+      fade.addColorStop(1, `rgba(${v},${v},${v},0)`);
+      g.fillStyle = fade;
+      g.fillRect(px - r, py - r, r * 2, r * 2);
+    });
+  }
+  g.lineCap = 'round';
+  for (let i = 0; i < 70; i++) {
+    const x = random() * size, y = random() * size, a = random() * Math.PI, l = 4 + random() * 22, light = random() < 0.5;
+    g.strokeStyle = light ? 'rgba(255,255,255,0.45)' : 'rgba(70,70,70,0.35)';
+    g.lineWidth = 0.6 + random() * 0.8;
+    wrap(x, y, (px, py) => { g.beginPath(); g.moveTo(px, py); g.lineTo(px + Math.cos(a) * l, py + Math.sin(a) * l); g.stroke(); });
+  }
+  for (let i = 0; i < 90; i++) {
+    const x = random() * size, y = random() * size, r = 1 + random() * 3.5, v = random() < 0.7 ? 95 : 250;
+    const corners = Array.from({ length: 6 }, (_, k) => { const a = (k / 6) * Math.PI * 2, d = r * (0.5 + random() * 0.7); return [Math.cos(a) * d, Math.sin(a) * d] as const; });
+    g.fillStyle = `rgba(${v},${v},${v},0.55)`;
+    wrap(x, y, (px, py) => { g.beginPath(); corners.forEach(([cx, cy], k) => (k ? g.lineTo(px + cx, py + cy) : g.moveTo(px + cx, py + cy))); g.fill(); });
+  }
+  return canvas;
+}

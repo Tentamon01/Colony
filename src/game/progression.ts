@@ -17,7 +17,7 @@ const roster = (faction: FactionId, names: string[]): Unit[] =>
 export const UNITS: Unit[] = [
   ...roster('amber', ['Surveyor', 'Rivet Gunner', 'Dust Buggy', 'Breacher', 'Hauler Tank', 'Old Foreman']),
   ...roster('teal', ['Warden', 'Arc Technician', 'Skimmer', 'Bulwark', 'Lancer Walker', 'First Delegate']),
-  ...roster('violet', ['Picket', 'Sapper', 'Outrider', 'Hammerhand', 'Crawler Gun', 'The Steward']),
+  ...roster('violet', ['Acolyte', 'Hush Lancer', 'Wisp Runner', 'Bell Breaker', 'Dirge Engine', 'The Cantor']),
 ];
 
 /** Each faction's own buildings. The rules of a job are the same for all; no faction can build another's. */
@@ -25,13 +25,13 @@ type Core = Exclude<Kind, `${Perk}Hall`>;
 const CORE_NAMES: Record<FactionId, Record<Core, string>> = {
   amber: { power: 'Boiler House', refinery: 'Smelter', gunPost: 'Rivet Post', beamTower: 'Cutting Tower', missileBattery: 'Slag Mortar', lightningTower: 'Arc Furnace', gatling: 'Nail Drum', barracks: 'Bunkhouse' },
   teal: { power: 'Tide Cell', refinery: 'Separator', gunPost: 'Watch Post', beamTower: 'Prism Mast', missileBattery: 'Dart Cradle', lightningTower: 'Storm Mast', gatling: 'Repeater', barracks: 'Muster Hall' },
-  violet: { power: 'Dynamo Hall', refinery: 'Crush Works', gunPost: 'Picket Nest', beamTower: 'Flare Spire', missileBattery: 'Rocket Pit', lightningTower: 'Spark Pole', gatling: 'Chain Gunner', barracks: 'Lodge' },
+  violet: { power: 'Resonance Core', refinery: 'Hollow Maw', gunPost: 'Watcher Node', beamTower: 'Glare Obelisk', missileBattery: 'Wail Pit', lightningTower: 'Arc Reliquary', gatling: 'Chatter Idol', barracks: 'Cloister' },
 };
 
 export interface Records { bestTime: number; maxLevel: number; kills: number; wins: number; hardWins: number; supplyDrops: number; midBosses: number; refineries: number }
 export interface Run { seconds: number; level: number; kills: number; won: boolean; hard: boolean; supplyDrops: number; midBosses: number; refineries: number; credits: number }
 
-export interface SavedBuilding { kind: Kind; x: number; z: number; rank: number; spent: number; health?: number; skin?: number }
+export interface SavedBuilding { kind: Kind; x: number; z: number; rank: number; spent: number; health?: number; skin?: number; left?: number }
 export interface Save {
   credits: number;
   base: { x: number; z: number; buildings: SavedBuilding[] } | null;

@@ -14,7 +14,7 @@ export function awayRaid(save: Save, seconds: number, random: () => number = Mat
   save.raidWait = 480 + random() * 420;
 
   const base = new Base(new Ground(BASE_HALF, []), saved);
-  for (const b of saved.buildings) base.restore(b);
+  for (const b of saved.buildings) base.restore({ ...b, left: 0 });  // Anything still going up has had time to finish.
   base.credits = save.credits;
   const { lost, plundered } = fightRaid(base, BASE_HALF, random);
   save.credits = base.credits;
