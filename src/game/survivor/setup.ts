@@ -30,8 +30,8 @@ export function runSetup(save: Save, faction: FactionId): Promise<{ unit: number
   return (async () => {
     const stage = await choose('Choose a stage', STAGES.filter((s) => stageOpen(save, s.n)).map((s) => [`${s.n}. ${s.name}`, s]));
     await choose(stage.name, [[`${stage.briefing}  ▶`, true]]);
-    // The stage picks its own ground: a different one of its five each time.
-    const grounds = stageMaps(stage.n), area = grounds[Math.floor(Math.random() * grounds.length)]!;
+    // Each stage is played on its own ground, the one its story happens on (Landing Site on Drop Furrow, and so on).
+    const area = stageMaps(stage.n)[0]!;
     // Units for survivor runs are bought here; the Units tab in the base trains troops for the base.
     let unit: number | null = null;
     while (unit === null) {

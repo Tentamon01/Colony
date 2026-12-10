@@ -71,7 +71,6 @@ def side(name, yaw, size):
 
 # ---- Bastion ----
 build('muzzle_rotary', flash(0.8, life=3) + [
-    *bast.bullet('rounds', 0.1, (0.4, 0, 0), 0.38, count=3, every=2),
     node('cases', life=22, count=3, every=2, blend=1, texture=CASE, position=(-0.55, -0.02, 0.1),
          velocity=((-0.012, 0.0), (0.012, 0.026), (0.014, 0.028)), accel=(0, -0.0028, 0), spin=(16, 30),
          scale=(0.06, 0.03, 1), color=(200, 155, 65, 255)),
@@ -89,7 +88,6 @@ build('muzzle_breach', flash(1.7, life=5) + [
 build('muzzle_cannon', flash(2.4, life=5) + [
     side('left', 80, 1.7), side('right', -80, 1.7),
     sparks(16, 0.14),
-    *bast.bullet('shell', 0.3, (0.9, 0, 0), 0.45),
     smoke(2.1, 8),
 ], frames=60)
 
@@ -150,7 +148,6 @@ def heart(size, life=7):
 
 build('muzzle_pulse', heart(1.0) + [
     hoop('hoop', 0.05, 0.5), hoop('hoop2', 0.035, 0.34, delay=3),
-    node('shot', life=10, texture=GLOW, velocity=(0.28, 0, 0), scale=(0.22, 0.22, 0.22), color=(V_C, V_B)),
     motes(10, 0.1),
 ], frames=40)
 

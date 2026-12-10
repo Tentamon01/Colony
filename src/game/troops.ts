@@ -16,7 +16,7 @@ const RADIUS = 0.4;
 
 export interface Troop extends Point {
   id: number; kind: TroopKind; home: number; health: number; order: Order;
-  path: Point[]; checkpoints: Point[]; next: number; wait: number; facing: number; firing?: boolean;
+  path: Point[]; checkpoints: Point[]; next: number; wait: number; facing: number; firing?: boolean; aim?: Point;
 }
 
 export class Troops {
@@ -105,6 +105,7 @@ export class Troops {
         if (d <= best && r.health > 0) { target = r; best = d; }
       }
       t.firing = !!target && best <= spec.range;
+      t.aim = t.firing && target ? { x: target.x, z: target.z } : undefined;
       if (t.health <= 0) { this.list.splice(i, 1); continue; }
       if (target && best <= spec.range) {
         target.health -= spec.dps * dt;

@@ -15,6 +15,7 @@ import type { Save } from './progression';
 import { writeSave } from './storage';
 import type { Order, Troop, TroopKind } from './troops';
 import { MuzzleFlashes } from './muzzle';
+import { holdEffect, shotEffect } from './effects';
 import { unitAura } from './auras';
 import type { HeldEffect } from './effects';
 
@@ -34,6 +35,9 @@ export class TroopSystem implements System {
   private readonly shown = new Map<number, { body: Entity; ring: Entity; troop: Troop; aura?: HeldEffect }>();
   private readonly fallen: { body: Entity; kind: TroopKind; since: number }[] = [];
   private readonly flashes = new MuzzleFlashes();
+  /** Rounds in flight from a troop to what it shoots, and when each troop last fired one. */
+  private readonly rounds: { fx: HeldEffect; from: Point; to: Point; t: number }[] = [];
+  private readonly lastRound = new Map<number, number>();
   private patrolling = false;
   private from: { x: number; y: number } | null = null;
   private rightDrag = 0;
@@ -68,6 +72,7 @@ export class TroopSystem implements System {
         const t = this.troops;
         return { have: { guard: count('guard', t.list), scout: count('scout', t.list) }, queued: { guard: count('guard', t.queue), scout: count('scout', t.queue) }, room: t.room(base), next: t.queue[0]?.left ?? 0 };
       },
+      picture: (kind) => this.art.models[kind],
       train: (kind) => {
         const base = this.baseSystem.current;
         if (!base || this.troops.room(base) <= 0 || base.credits < TROOPS[kind].price) return false;
@@ -137,6 +142,20 @@ export class TroopSystem implements System {
     const alive = new Map<number, Troop>(this.troops.list.map((t) => [t.id, t]));
     const now = performance.now() / 1000;
     if (this.troops.list.some((t) => t.firing)) sfx('shot');
+    // Each troop sends a round of its own unit's kind to what it shoots, every half second.
+    for (const t of this.troops.list) {
+      if (!t.aim || now - (this.lastRound.get(t.id) ?? 0) < 0.5) continue;
+      this.lastRound.set(t.id, now);
+      const gun = this.art.gunners[t.kind];
+      this.rounds.push({ fx: holdEffect(shotEffect(gun.faction, gun.slot, 'gun'), 0xffffff, 1.6), from: { x: t.x, z: t.z }, to: t.aim, t: 0 });
+    }
+    for (let i = this.rounds.length - 1; i >= 0; i--) {
+      const r = this.rounds[i]!;
+      r.t += 1 / 60 / 0.25;
+      if (r.t >= 1) { r.fx.end(); this.rounds.splice(i, 1); continue; }
+      const dx = r.to.x - r.from.x, dz = r.to.z - r.from.z;
+      r.fx.move([r.from.x + dx * r.t, 0.9, r.from.z + dz * r.t], Math.atan2(-dz, dx));
+    }
     for (const [id, e] of this.shown) if (!alive.has(id)) {
       void announce('unit-lost');
       // Killed troops fall where they stood; those dismissed with their barracks just go.

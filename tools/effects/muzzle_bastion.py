@@ -84,7 +84,6 @@ build('muzzle_bastion', [
          grow=((0.38, 0.16, 1), (0.55, 0.18, 1)), color=(HOT, COOL)),
     side('left', 65),
     side('right', -65),
-    *bullet('round', 0.12, (0.5, 0, 0), 0.38),
     # The case leaves the breech, back along the rifle, tumbling out and down.
     node('case', life=26, blend=1, texture=CASE, position=(-0.6, 0.03, 0.04),
          velocity=((-0.012, -0.004), (0.022, 0.032), (0.018, 0.028)), accel=(0, -0.0028, 0),

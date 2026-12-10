@@ -10,7 +10,7 @@ import type * as THREE from 'three';
 import type { Vec3 } from '@engine/index';
 
 /** Every effect there is, by file name in public/effects. */
-const NAMES = ['muzzle_cinder', 'muzzle_bastion', 'muzzle_rotary', 'muzzle_breach', 'muzzle_cannon', 'muzzle_arc', 'muzzle_flame', 'muzzle_slagcannon', 'muzzle_pulse', 'muzzle_lance', 'muzzle_toll', 'aura_choir', 'build_dust', 'weld_sparks'] as const;
+const NAMES = ['muzzle_cinder', 'muzzle_bastion', 'muzzle_rotary', 'muzzle_breach', 'muzzle_cannon', 'muzzle_arc', 'muzzle_flame', 'muzzle_slagcannon', 'muzzle_pulse', 'muzzle_lance', 'muzzle_toll', 'aura_choir', 'shot_amber_0', 'shot_amber_1', 'shot_amber_2', 'shot_amber_3', 'shot_amber_4', 'shot_amber_5', 'shot_teal_0', 'shot_teal_1', 'shot_teal_2', 'shot_teal_3', 'shot_teal_4', 'shot_teal_5', 'shot_violet_0', 'shot_violet_1', 'shot_violet_2', 'shot_violet_3', 'shot_violet_4', 'shot_violet_5', 'wpn_cannon', 'wpn_missiles', 'wpn_lightning', 'wpn_beam', 'wpn_aura', 'wpn_bomb', 'wpn_drone', 'wpn_rockets', 'boom_small', 'boom_large', 'build_dust', 'weld_sparks'] as const;
 export type EffectName = (typeof NAMES)[number];
 
 let context: effekseer.EffekseerContext | undefined;
@@ -42,6 +42,17 @@ export async function startEffects(gl: WebGLRenderingContext | WebGL2RenderingCo
   }
 }
 
+/**
+ * What a shot is drawn as: the cannon and the missiles each have their own; any other round is the unit's own
+ * (shot_<faction>_<slot>), or its faction's first if that unit has none yet.
+ */
+export function shotEffect(faction: string, slot: number, weapon: string): EffectName {
+  if (weapon === 'cannon') return 'wpn_cannon';
+  if (weapon === 'missiles') return 'wpn_missiles';
+  const own = `shot_${faction}_${slot}`;
+  return ((NAMES as readonly string[]).includes(own) ? own : `shot_${faction}_0`) as EffectName;
+}
+
 /** Plays an effect at `at`, its +x turned to `yaw` (the way a unit faces: the same turn as its model). */
 export function playEffect(name: EffectName, at: Vec3, yaw = 0, scale = 1): void {
   const fx = context && effects.get(name);
@@ -49,6 +60,16 @@ export function playEffect(name: EffectName, at: Vec3, yaw = 0, scale = 1): void
   const h = context.play(fx, at[0], at[1], at[2]);
   h.setRotation(0, yaw, 0);
   if (scale !== 1) h.setScale(scale, scale, scale);
+}
+
+/** Plays a span (a bolt or a beam, drawn one unit long along +x) from one place to another, stretched to fit. */
+export function playSpan(name: EffectName, from: Vec3, to: Vec3): void {
+  const fx = context && effects.get(name);
+  if (!context || !fx) return;
+  const dx = to[0] - from[0], dz = to[2] - from[2];
+  const h = context.play(fx, from[0], from[1], from[2]);
+  h.setRotation(0, Math.atan2(-dz, dx), 0);
+  h.setScale(Math.hypot(dx, dz) || 0.1, 1, 1);
 }
 
 /** A looping effect that stays with something: move it each frame, end it when that thing goes. */

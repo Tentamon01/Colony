@@ -96,10 +96,11 @@ export const TIERS = [
 export type Rank = 'normal' | 'midBoss' | 'finalBoss' | 'secretBoss';
 export interface Enemy extends Point { tier: number; rank: Rank; health: number; speed: number; damage: number; radius: number; droneWait: number; /** Health when last looked at, to tell how hard it has been hit. */ was: number }
 export interface Pickup extends Point { kind: 'ore' | 'credits' | 'supply' | 'heal' | 'magnet' | 'bomb'; value: number }
-export interface Shot extends Point { vx: number; vz: number; damage: number; blast: number; life: number; homing: boolean }
+/** `weapon` says which one fired it, so that each is drawn as its own. */
+export interface Shot extends Point { weapon: WeaponId; vx: number; vz: number; damage: number; blast: number; life: number; homing: boolean }
 export interface Bomb extends Point { fuse: number; damage: number; blast: number }
 /** Something to see for a moment: a bolt or beam from here to there, or a burst. */
-export interface Flash { x: number; z: number; tx: number; tz: number; radius: number; life: number }
+export interface Flash { x: number; z: number; tx: number; tz: number; radius: number; life: number; kind?: 'beam' | 'rocket' }
 export type Choice = { type: 'weapon'; id: WeaponId } | { type: 'passive'; id: PassiveId } | { type: 'heal' };
 
 export interface RunOptions { seed: number; half: number; obstacles: Circle[]; slot: number; difficulty: Difficulty; stageHealth?: number; bonus?: Partial<Record<Perk, number>>; ore?: Point[]; unlocked: (unlock: string) => boolean }
@@ -204,6 +205,7 @@ export class Sim {
     this.spawn(dt);
     this.moveEnemies(this.effect?.id === 'slow' ? dt * 0.4 : dt);
     this.fire(dt);
+    this.aim();
     this.moveShots(dt);
     this.collect(dt);
     this.health = Math.min(this.maxHealth, this.health + (0.5 * this.passive('regen') + 0.1 * this.bonus('repair')) * dt);
@@ -305,6 +307,12 @@ export class Sim {
     if (hurt && this.effect?.id !== 'invulnerable') this.health -= Math.max(1, hurt - this.armour) * dt * 2;
   }
 
+  /** The soldier turns to the nearest enemy in range while it shoots, whichever way it is walking. */
+  private aim(): void {
+    const p = this.player, target = this.nearest(p, 7);
+    if (target) p.facing = Math.atan2(-(target.z - p.z), target.x - p.x);
+  }
+
   private nearest(from: Point, range: number, skip?: Set<Enemy>): Enemy | null {
     let best: Enemy | null = null, distance = range;
     for (const e of this.enemies) {
@@ -314,15 +322,15 @@ export class Sim {
     return best;
   }
 
-  private burst(x: number, z: number, radius: number, damage: number): void {
+  private burst(x: number, z: number, radius: number, damage: number, kind?: 'rocket'): void {
     for (const e of this.enemies) if (Math.hypot(e.x - x, e.z - z) <= radius + e.radius) e.health -= damage;
-    this.flashes.push({ x, z, tx: x, tz: z, radius, life: 0.18 });
+    this.flashes.push({ x, z, tx: x, tz: z, radius, life: 0.18, kind });
   }
 
-  private shoot(target: Enemy, angleOffset: number, damage: number, blast: number, speed: number, homing: boolean): void {
+  private shoot(weapon: WeaponId, target: Enemy, angleOffset: number, damage: number, blast: number, speed: number, homing: boolean): void {
     const p = this.player;
     const a = Math.atan2(target.z - p.z, target.x - p.x) + angleOffset;
-    this.shots.push({ x: p.x, z: p.z, vx: Math.cos(a) * speed, vz: Math.sin(a) * speed, damage, blast, life: 1.6, homing });
+    this.shots.push({ weapon, x: p.x + Math.cos(a) * 0.6, z: p.z + Math.sin(a) * 0.6, vx: Math.cos(a) * speed, vz: Math.sin(a) * speed, damage, blast, life: 1.6, homing });
   }
 
   private fire(dt: number): void {
@@ -349,9 +357,9 @@ export class Sim {
       if (!target && id !== 'aura' && id !== 'bombs') continue;
       w.wait = (def.cooldown[0] + (def.cooldown[1] - def.cooldown[0]) * k) * 0.94 ** this.passive('cooldown') * (evolved ? 0.7 : 1) * (1 - 0.025 * this.bonus('cooldown'));
       const spread = (count: number, each: (offset: number, i: number) => void) => { const n = count + this.bonus('projectile'); for (let i = 0; i < n; i++) each((i - (n - 1) / 2) * 0.16, i); };
-      if (id === 'gun') spread(1 + (w.level >= 3 ? 1 : 0) + (w.level >= 6 ? 1 : 0), (o) => this.shoot(target!, o, damage, 0, 18, false));
-      else if (id === 'cannon') spread(1 + (w.level >= 3 ? 1 : 0) + (w.level >= 6 ? 1 : 0), (o) => this.shoot(target!, o, damage, 0.55 * blast, 13, false));
-      else if (id === 'missiles') spread(1 + w.level, (o) => this.shoot(target!, o * 4, damage, 0.9 * blast, 9, true));
+      if (id === 'gun') spread(1 + (w.level >= 3 ? 1 : 0) + (w.level >= 6 ? 1 : 0), (o) => this.shoot('gun', target!, o, damage, 0, 18, false));
+      else if (id === 'cannon') spread(1 + (w.level >= 3 ? 1 : 0) + (w.level >= 6 ? 1 : 0), (o) => this.shoot('cannon', target!, o, damage, 0.55 * blast, 13, false));
+      else if (id === 'missiles') spread(1 + w.level, (o) => this.shoot('missiles', target!, o * 4, damage, 0.9 * blast, 9, true));
       else if (id === 'lightning') {
         const hit = new Set<Enemy>();
         let from: Point = p, next: Enemy | null = target;
@@ -369,7 +377,7 @@ export class Sim {
             const along = (e.x - p.x) * ux + (e.z - p.z) * uz, off = Math.abs((e.x - p.x) * uz - (e.z - p.z) * ux);
             if (along > 0 && along < 12 && off <= e.radius + 0.25) e.health -= damage;
           }
-          this.flashes.push({ x: p.x, z: p.z, tx: p.x + ux * 12, tz: p.z + uz * 12, radius: 0, life: 0.16 });
+          this.flashes.push({ x: p.x, z: p.z, tx: p.x + ux * 12, tz: p.z + uz * 12, radius: 0, life: 0.16, kind: 'beam' });
         }
       } else if (id === 'aura') {
         const radius = this.auraRadius * blast;
@@ -387,7 +395,7 @@ export class Sim {
         const crowd = (c: Enemy) => this.enemies.filter((e) => Math.hypot(e.x - c.x, e.z - c.z) < 2.5).length;
         const near = this.enemies.filter((e) => Math.hypot(e.x - p.x, e.z - p.z) < 12).slice(0, 60);
         const picked = near.map((e) => ({ e, n: crowd(e) })).sort((a, b) => b.n - a.n).slice(0, w.level >= 5 ? 2 : 1);
-        for (const { e } of picked) this.burst(e.x, e.z, 2.5 * blast, damage);
+        for (const { e } of picked) this.burst(e.x, e.z, 2.5 * blast, damage, 'rocket');
       }
     }
     for (let i = this.bombs.length - 1; i >= 0; i--) {

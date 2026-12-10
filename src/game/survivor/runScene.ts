@@ -34,7 +34,8 @@ import type { Stage } from './stages';
 import type { BigMap } from '../maps';
 import { BUILDS, EVENTS, PASSIVES, RUN_SECONDS, Sim, TIERS, UNIT_STATS, WEAPONS, experienceNeeded } from './sim';
 import type { BuildId, Choice, Difficulty, PassiveId, WeaponId } from './sim';
-import { clearEffects } from '../effects';
+import { clearEffects, holdEffect, playEffect, playSpan, shotEffect } from '../effects';
+import type { HeldEffect } from '../effects';
 
 const OFFSET: Vec3 = [30, 34, 30];
 
@@ -102,7 +103,11 @@ export class RunScene extends Scene {
     const ore = many(box(0.18, 0.18, 0.18, hex(0x6ff0e0)), 460, glow);
     const coins = many(box(0.3, 0.3, 0.3, hex(0xffd24a)), 120, glow);
     const supply = many(box(0.8, 0.8, 0.8, hex(0xffffff)), 8, glow);
-    const shots = many(sphere(0.14, 6, 4, hex(0xfff2b0)), 400, glow);
+    // A round in flight is the faction's own projectile effect, carried along the shot's path.
+    const flying = new Map<object, HeldEffect>();
+    const ticking = new Map<object, HeldEffect>();
+    const orbiting: HeldEffect[] = [];
+    const auraFx: { fx?: HeldEffect; reach: number } = { reach: 0 };
     const bombs = many(sphere(0.25, 8, 6, hex(0xff5a3c)), 80, glow);
     const drones = [0, 0.8].map((spin) => many(droneModel(faction.accent, spin), 8));
     const lines = many(box(1, 0.1, 0.14, hex(0xcfe8ff)), 80, glow);
@@ -228,7 +233,7 @@ export class RunScene extends Scene {
     const heard = { shots: 0, kills: 0, level: 1, health: sim.health, pickups: 0, flashes: new Set<object>() };
     const listen = () => {
       if (sim.shots.length > heard.shots) sfx('shot');
-      for (const f of sim.flashes) if (!heard.flashes.has(f)) sfx(f.radius ? 'blast' : 'zap');
+      for (const f of sim.flashes) if (!heard.flashes.has(f)) { sfx(f.radius ? 'blast' : 'zap'); if (!f.radius) playSpan(f.kind === 'beam' ? 'wpn_beam' : 'wpn_lightning', [f.x, 0.9, f.z], [f.tx, 0.9, f.tz]); else { if (f.kind === 'rocket') playEffect('wpn_rockets', [f.x, 3, f.z], 0, f.radius / 2.2 + 0.4); playEffect(f.radius > 1.5 ? 'boom_large' : 'boom_small', [f.x, 0.3, f.z], 0, Math.max(0.6, f.radius / (f.radius > 1.5 ? 2.2 : 1.1))); } }
       heard.flashes = new Set(sim.flashes);
       if (sim.kills > heard.kills) sfx('kill');
       if (sim.level > heard.level) sfx('level');
@@ -268,7 +273,12 @@ export class RunScene extends Scene {
         t.position = [p.x, 0, p.z]; t.rotation = quatYaw(p.facing); t.teleported = true;
         if (fell) playerAura?.end(); else playerAura?.move([p.x, 0, p.z], p.facing);
         const a = this.world.get(aura, Transform)!;
-        this.world.get(aura, MeshRenderer)!.visible = sim.weapons.has('aura');
+        this.world.get(aura, MeshRenderer)!.visible = false;
+        const reach = Math.round(sim.auraRadius * 4) / 4;
+        if (sim.weapons.has('aura') && !fell) {
+          if (auraFx.reach !== reach) { auraFx.fx?.end(); auraFx.fx = holdEffect('wpn_aura', faction.accent, reach); auraFx.reach = reach; }
+          auraFx.fx!.move([p.x, 0, p.z]);
+        } else if (auraFx.fx) { auraFx.fx.end(); auraFx.fx = undefined; auraFx.reach = 0; }
         a.position = [p.x, 0.15, p.z]; a.scale = [sim.auraRadius, 1, sim.auraRadius]; a.teleported = true;
         camera.state.target = [p.x, 0, p.z];
         camera.state.position = [p.x + OFFSET[0], OFFSET[1], p.z + OFFSET[2]];
@@ -288,19 +298,27 @@ export class RunScene extends Scene {
         for (const [m, kind, y] of [[ore, 'ore', 0.2], [coins, 'credits', 0.3], [supply, 'supply', 0.5]] as const) {
           draw(m, () => { for (const it of sim.pickups) if (it.kind === kind) put(m, [it.x, y, it.z], quatYaw(sim.time * 2)); });
         }
-        draw(shots, () => { for (const s of sim.shots) put(shots, [s.x, 0.8, s.z]); });
-        draw(bombs, () => { for (const b of sim.bombs) put(bombs, [b.x, 0.25, b.z]); });
+        const live = new Set<object>(sim.shots);
+        for (const [s, fx] of flying) if (!live.has(s)) { fx.end(); flying.delete(s); }
+        for (const s of sim.shots) {
+          let fx = flying.get(s);
+          if (!fx) flying.set(s, fx = holdEffect(shotEffect(faction.id, this.slot, s.weapon), 0xffffff, 1.9));
+          fx.move([s.x, 1.0, s.z], Math.atan2(-s.vz, s.vx));
+        }
+        const armed = new Set<object>(sim.bombs);
+        for (const [b, fx] of ticking) if (!armed.has(b)) { fx.end(); ticking.delete(b); }
+        for (const b of sim.bombs) {
+          let fx = ticking.get(b);
+          if (!fx) ticking.set(b, fx = holdEffect('wpn_bomb', 0xffffff, 1));
+          fx.move([b.x, 0.3, b.z]);
+        }
+        while (orbiting.length < sim.droneCount) orbiting.push(holdEffect('wpn_drone', 0xffffff, 1));
+        orbiting.forEach((fx, i) => { const d = sim.drone(i); fx.move([d.x, 1.1 + Math.sin(sim.time * 6 + i) * 0.08, d.z]); });
         drones.forEach((m, blade) => draw(m, () => {
           if (Math.floor(sim.time * 20) % 2 !== blade) return;
           for (let i = 0; i < sim.droneCount; i++) { const d = sim.drone(i); put(m, [d.x, 1.1 + Math.sin(sim.time * 6 + i) * 0.08, d.z], quatYaw(sim.time * 5 + i)); }
         }));
-        draw(lines, () => {
-          for (const f of sim.flashes) if (!f.radius) {
-            const dx = f.tx - f.x, dz = f.tz - f.z;
-            put(lines, [f.x + dx / 2, 0.8, f.z + dz / 2], quatYaw(Math.atan2(-dz, dx)), [Math.hypot(dx, dz), 1, 1]);
-          }
-        });
-        draw(bursts, () => { for (const f of sim.flashes) if (f.radius) put(bursts, [f.x, 0.4, f.z], undefined, [f.radius, 4, f.radius]); if (sim.nuke) put(bursts, [sim.nuke.x, 0.3, sim.nuke.z], undefined, [6, 2, 6]); });
+        draw(bursts, () => { if (sim.nuke) put(bursts, [sim.nuke.x, 0.3, sim.nuke.z], undefined, [6, 2, 6]); });
 
         draw(crates, () => { for (const it of sim.pickups) if (it.kind === 'heal' || it.kind === 'magnet' || it.kind === 'bomb') put(crates, [it.x, 0.4, it.z], quatYaw(sim.time)); });
         draw(fields, () => { for (const o of sim.oreFields) put(fields, [o.x, 0, o.z]); });

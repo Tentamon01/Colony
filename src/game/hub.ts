@@ -2,6 +2,8 @@ import { GOALS, unitsOf } from './progression';
 import { TROOPS } from './troops';
 import type { TroopKind } from './troops';
 import { desk } from './training';
+import { wornCameo } from './cameo';
+import { weather } from './art/weather';
 import type { FactionId, Save } from './progression';
 import { STAGES, stageOpen } from './survivor/stages';
 import { announce } from './announce';
@@ -17,21 +19,34 @@ export function hub(save: Save, faction: FactionId): void {
     to.append(e);
     return e;
   };
+  const cards = new Map<TroopKind, HTMLButtonElement>();
+  const note = document.createElement('div');
+  const squad = unitsOf(faction);
   const draw = () => {
-    units.replaceChildren();
-    add(units, 'h2', 'Barracks');
     const status = desk.current?.status();
-    if (!status) add(units, 'div', 'Build a barracks to train troops for the base.');
-    const squad = unitsOf(faction);
-    for (const kind of Object.keys(TROOPS) as TroopKind[]) {
-      const spec = TROOPS[kind], name = squad[kind === 'guard' ? 0 : 2]!.name;
-      const row = add(units, 'div', `${name}: ${status ? `${status.have[kind]} ready${status.queued[kind] ? `, ${status.queued[kind]} training` : ''}` : 'none'} · ${spec.price} · ${spec.time}s`);
-      const buy = document.createElement('button');
-      buy.type = 'button'; buy.textContent = 'Train'; buy.disabled = !status || status.room <= 0 || save.credits < spec.price;
-      buy.addEventListener('click', () => { if (desk.current?.train(kind)) { void announce('recruited'); draw(); } });
-      row.append(buy);
+    // The cards are made once, like the building cards, and only their words change.
+    if (desk.current && !cards.size) {
+      for (const kind of Object.keys(TROOPS) as TroopKind[]) {
+        const b = document.createElement('button');
+        b.type = 'button'; b.className = 'card';
+        const price = Object.assign(document.createElement('small'), { textContent: String(TROOPS[kind].price) });
+        const label = Object.assign(document.createElement('span'), { textContent: squad[kind === 'guard' ? 0 : 2]!.name });
+        b.append(wornCameo(weather(desk.current.picture(kind), 5, 0.4), kind, 50), label, price);
+        b.addEventListener('click', () => { if (desk.current?.train(kind)) { void announce('recruited'); draw(); } b.blur(); });
+        cards.set(kind, b);
+      }
+      note.className = 'note';
+      units.replaceChildren(...cards.values(), note);
     }
-    if (status) add(units, 'div', `Room for ${Math.max(0, status.room)} more. Trained troops wait at the barracks, ready to deploy.`);
+    if (!desk.current) { cards.clear(); units.replaceChildren(Object.assign(document.createElement('div'), { textContent: 'Loading…' })); }
+    for (const [kind, b] of cards) {
+      const spec = TROOPS[kind];
+      b.disabled = !status || status.room <= 0 || save.credits < spec.price;
+      const n = status ? status.have[kind] : 0, q = status ? status.queued[kind] : 0;
+      b.querySelector('small')!.textContent = q ? `${q} · ${spec.price}` : String(spec.price);
+      b.querySelector('span')!.textContent = `${squad[kind === 'guard' ? 0 : 2]!.name} ×${n}`;
+    }
+    note.textContent = status ? `Room for ${Math.max(0, status.room)} more. Trained troops wait at the barracks, ready to deploy.` : 'Build a barracks to train troops for the base.';
     intel.replaceChildren();
     const r = save.records;
     add(intel, 'h2', 'Records');

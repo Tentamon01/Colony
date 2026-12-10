@@ -24,7 +24,7 @@ body.playing #game { width: calc(100% - 264px); }
 #tabs button { padding: 5px 0; }
 #tabs button.on { background: var(--accent); color: #111; }
 #panel section { flex: 1; min-height: 0; overflow: auto; }
-#tab-structures:not([hidden]), #tab-defences:not([hidden]), #tab-upgrades:not([hidden]) { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; align-content: start; }
+#tab-structures:not([hidden]), #tab-defences:not([hidden]), #tab-upgrades:not([hidden]), #tab-units:not([hidden]) { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; align-content: start; }
 .card { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 62px; text-align: center; }
 .card small { color: var(--muted); }
 #panel h2 { margin: 8px 0 2px; font-size: 13px; }
@@ -121,3 +121,4 @@ button:active:not(:disabled) { box-shadow: inset 2px 2px 4px #000c; }
 .card.making { border-color: #6a7a86; }
 .card.done { border-color: #7cf0a0; box-shadow: 0 0 10px #7cf0a099; }
 .card.done small { color: #7cf0a0; }
+#tab-units .note { grid-column: 1 / -1; color: var(--muted); font-size: 11px; }
