@@ -133,15 +133,6 @@
             </Location>
           </Fixed>
         </LocationValues>
-        <RotationValues>
-          <Fixed>
-            <Rotation>
-              <X>90</X>
-              <Y>0</Y>
-              <Z>0</Z>
-            </Rotation>
-          </Fixed>
-        </RotationValues>
         <ScalingValues>
           <Fixed>
             <Scale>
@@ -153,7 +144,7 @@
         </ScalingValues>
         <DrawingValues>
           <Sprite>
-            <Billboard>4</Billboard>
+            <Billboard>2</Billboard>
             <ColorAll_Fixed>
               <R>255</R>
               <G>110</G>
@@ -298,15 +289,6 @@
             </Location>
           </Fixed>
         </LocationValues>
-        <RotationValues>
-          <Fixed>
-            <Rotation>
-              <X>90</X>
-              <Y>0</Y>
-              <Z>0</Z>
-            </Rotation>
-          </Fixed>
-        </RotationValues>
         <ScalingValues>
           <Fixed>
             <Scale>
@@ -318,7 +300,7 @@
         </ScalingValues>
         <DrawingValues>
           <Sprite>
-            <Billboard>4</Billboard>
+            <Billboard>2</Billboard>
             <ColorAll_Fixed>
               <R>255</R>
               <G>110</G>

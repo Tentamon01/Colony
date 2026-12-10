@@ -22,7 +22,7 @@ def lasting(name, **kw):
 
 def both(name, **kw):
     """A flat sprite seen from the side and across it, so that it reads from any way the camera looks."""
-    return [lasting(name, billboard=4, rotation=(90, 0, 0), **kw), lasting(name + '2', billboard=4, **kw)]
+    return [lasting(name, billboard=2, **kw)]
 
 
 def tint(c, a):
@@ -30,7 +30,8 @@ def tint(c, a):
 
 
 def trail(position, length, width, color):
-    return both('trail', texture=m.STREAK, position=position, scale=(length, width, 1), color=color)
+    # Billboard 2 (directional) is the one that turns with the shot's heading; the fixed kind ignores it.
+    return [lasting('trail', texture=m.STREAK, billboard=2, position=position, scale=(length, width, 1), color=color)]
 
 
 # ---- units: every one has its own round -------------------------------------------------------------------------------
@@ -62,9 +63,8 @@ build('shot_amber_0', [
 # 1 Rivet Gunner: three small tracers abreast, each with its own streak: the rotary's burst.
 build('shot_amber_1', [
     *[n for k, z in enumerate((-0.14, 0, 0.14)) for n in (
-        lasting(f'r{k}', texture=bast.SLUG, billboard=4, rotation=(90, 0, 0), blend=1, position=(-0.12 * k, 0, z), scale=(0.32, 0.1, 1), color=(255, 226, 150, 255)),
-        lasting(f'r{k}b', texture=bast.SLUG, billboard=4, blend=1, position=(-0.12 * k, z, 0), scale=(0.32, 0.1, 1), color=(255, 226, 150, 255)),
-        lasting(f't{k}', texture=m.STREAK, billboard=4, rotation=(90, 0, 0), position=(-0.45 - 0.12 * k, 0, z), scale=(0.7, 0.06, 1), color=(255, 170, 70, 170)),
+        lasting(f'r{k}', texture=bast.SLUG, billboard=2, blend=1, position=(-0.12 * k, 0, z), scale=(0.32, 0.1, 1), color=(255, 226, 150, 255)),
+        lasting(f't{k}', texture=m.STREAK, billboard=2, position=(-0.45 - 0.12 * k, 0, z), scale=(0.7, 0.06, 1), color=(255, 170, 70, 170)),
     )],
     motes((255, 200, 100, 255), 4),
 ], frames=LIFE)
@@ -103,8 +103,7 @@ build('shot_amber_5', [
 orb('shot_teal_0', (255, 140, 30, 255), (255, 235, 170, 255), 0.28, (255, 110, 20, 170), 0.95, (255, 170, 60, 255))
 # 1 Arc Technician: a crackling zigzag of lightning.
 build('shot_teal_1', [
-    *[lasting(f'b{k}', texture=m.BOLT, billboard=4, rotation=(90, 0, 0), position=(-0.15, 0, 0), scale=(0.9, 0.28, 1), color=(170, 255, 240, 255), spin=(0, 0)) for k in range(1)],
-    lasting('b2', texture=m.BOLT, billboard=4, position=(-0.2, 0, 0), scale=(0.9, 0.28, 1), color=(170, 255, 240, 255)),
+    *[lasting(f'b{k}', texture=m.BOLT, billboard=2, position=(-0.15, 0, 0), scale=(0.9, 0.28, 1), color=(170, 255, 240, 255), spin=(0, 0)) for k in range(1)],
     lasting('core', texture=m.GLOW, scale=(0.3, 0.3, 0.3), color=(220, 255, 250, 255)),
     lasting('halo', texture=m.GLOW, scale=(0.7, 0.7, 0.7), color=(60, 220, 200, 140)),
     node('forks', life=(3, 6), count=None, every=1, texture=m.BOLT, billboard=4, spread=0.18, scale=(0.35, 0.12, 1), color=(150, 255, 235, 220)),
@@ -114,7 +113,7 @@ build('shot_teal_2', [
     *[n for k, z in enumerate((-0.1, 0.1)) for n in (
         lasting(f'c{k}', texture=m.GLOW, position=(0, 0, z), scale=(0.2, 0.2, 0.2), color=(255, 225, 150, 255)),
         lasting(f'h{k}', texture=m.GLOW, position=(0, 0, z), scale=(0.42, 0.42, 0.42), color=(255, 130, 30, 130)),
-        lasting(f't{k}', texture=m.STREAK, billboard=4, rotation=(90, 0, 0), position=(-0.35, 0, z), scale=(0.7, 0.07, 1), color=(255, 110, 20, 170)),
+        lasting(f't{k}', texture=m.STREAK, billboard=2, position=(-0.35, 0, z), scale=(0.7, 0.07, 1), color=(255, 110, 20, 170)),
     )], motes((255, 170, 60, 255), 4),
 ], frames=LIFE)
 # 3 Bulwark: a rolling ball of flame.
@@ -236,8 +235,7 @@ boom('boom_large', 1.6, (255, 170, 60, 255), (180, 40, 5, 0))
 # them to the real length.
 def span(name, texture, width, color, forks=None, life=8):
     nodes = [
-        node('a', life=life, texture=texture, billboard=4, rotation=(90, 0, 0), position=(0.5, 0, 0), scale=(1, width, 1), fade_out=3, color=color),
-        node('b', life=life, texture=texture, billboard=4, position=(0.5, 0, 0), scale=(1, width, 1), fade_out=3, color=color),
+        node('a', life=life, texture=texture, billboard=2, position=(0.5, 0, 0), scale=(1, width, 1), fade_out=3, color=color),
     ]
     if forks:
         nodes += forks
@@ -245,13 +243,12 @@ def span(name, texture, width, color, forks=None, life=8):
 
 
 span('wpn_lightning', m.BOLT, 0.55, (190, 225, 255, 255), forks=[
-    node('c', life=6, texture=m.BOLT, billboard=4, position=(0.5, 0.05, 0.05), scale=(0.9, 0.3, 1), delay=2, color=(120, 170, 255, 220)),
+    node('c', life=6, texture=m.BOLT, billboard=2, position=(0.5, 0.05, 0.05), scale=(0.9, 0.3, 1), delay=2, color=(120, 170, 255, 220)),
     node('flare', life=7, texture=m.GLOW, billboard=4, position=(0.02, 0, 0), grow=((0.3, 0.3, 1), (0.8, 0.8, 1)), color=((220, 240, 255, 255), (120, 170, 255, 0))),
     node('hit', life=8, texture=m.GLOW, billboard=4, position=(1.0, 0, 0), grow=((0.1, 0.1, 1), (0.1, 0.1, 1)), color=(200, 230, 255, 0)),
 ])
 span('wpn_beam', m.STREAK, 0.5, (255, 255, 255, 255), forks=[
-    node('c', life=10, texture=m.STREAK, billboard=4, rotation=(90, 0, 0), position=(0.5, 0, 0), scale=(1, 0.18, 1), color=(255, 245, 255, 255)),
-    node('d', life=10, texture=m.STREAK, billboard=4, position=(0.5, 0, 0), scale=(1, 0.18, 1), color=(255, 245, 255, 255)),
+    node('c', life=10, texture=m.STREAK, billboard=2, position=(0.5, 0, 0), scale=(1, 0.18, 1), color=(255, 245, 255, 255)),
     node('flare', life=9, texture=m.GLOW, billboard=4, position=(0.02, 0, 0), grow=((0.6, 0.6, 1), (1.2, 1.2, 1)), color=((255, 240, 255, 255), (150, 120, 255, 0))),
 ], life=10)
 

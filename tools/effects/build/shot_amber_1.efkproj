@@ -29,15 +29,6 @@
             </Location>
           </Fixed>
         </LocationValues>
-        <RotationValues>
-          <Fixed>
-            <Rotation>
-              <X>90</X>
-              <Y>0</Y>
-              <Z>0</Z>
-            </Rotation>
-          </Fixed>
-        </RotationValues>
         <ScalingValues>
           <Fixed>
             <Scale>
@@ -49,59 +40,7 @@
         </ScalingValues>
         <DrawingValues>
           <Sprite>
-            <Billboard>4</Billboard>
-            <ColorAll_Fixed>
-              <R>255</R>
-              <G>226</G>
-              <B>150</B>
-              <A>255</A>
-            </ColorAll_Fixed>
-          </Sprite>
-        </DrawingValues>
-        <RendererCommonValues>
-          <AlphaBlend>1</AlphaBlend>
-          <ColorTexture>Texture/bullet.png</ColorTexture>
-        </RendererCommonValues>
-        <Children />
-      </Node>
-      <Node>
-        <Name>r0b</Name>
-        <CommonValues>
-          <MaxGeneration>
-            <Infinite>True</Infinite>
-          </MaxGeneration>
-          <Life>
-            <Center>30</Center>
-            <Max>30</Max>
-            <Min>30</Min>
-          </Life>
-          <GenerationTime>
-            <Center>29</Center>
-            <Max>29</Max>
-            <Min>29</Min>
-          </GenerationTime>
-        </CommonValues>
-        <LocationValues>
-          <Fixed>
-            <Location>
-              <X>-0</X>
-              <Y>-0.14</Y>
-              <Z>0</Z>
-            </Location>
-          </Fixed>
-        </LocationValues>
-        <ScalingValues>
-          <Fixed>
-            <Scale>
-              <X>0.32</X>
-              <Y>0.1</Y>
-              <Z>1</Z>
-            </Scale>
-          </Fixed>
-        </ScalingValues>
-        <DrawingValues>
-          <Sprite>
-            <Billboard>4</Billboard>
+            <Billboard>2</Billboard>
             <ColorAll_Fixed>
               <R>255</R>
               <G>226</G>
@@ -142,15 +81,6 @@
             </Location>
           </Fixed>
         </LocationValues>
-        <RotationValues>
-          <Fixed>
-            <Rotation>
-              <X>90</X>
-              <Y>0</Y>
-              <Z>0</Z>
-            </Rotation>
-          </Fixed>
-        </RotationValues>
         <ScalingValues>
           <Fixed>
             <Scale>
@@ -162,7 +92,7 @@
         </ScalingValues>
         <DrawingValues>
           <Sprite>
-            <Billboard>4</Billboard>
+            <Billboard>2</Billboard>
             <ColorAll_Fixed>
               <R>255</R>
               <G>170</G>
@@ -203,15 +133,6 @@
             </Location>
           </Fixed>
         </LocationValues>
-        <RotationValues>
-          <Fixed>
-            <Rotation>
-              <X>90</X>
-              <Y>0</Y>
-              <Z>0</Z>
-            </Rotation>
-          </Fixed>
-        </RotationValues>
         <ScalingValues>
           <Fixed>
             <Scale>
@@ -223,59 +144,7 @@
         </ScalingValues>
         <DrawingValues>
           <Sprite>
-            <Billboard>4</Billboard>
-            <ColorAll_Fixed>
-              <R>255</R>
-              <G>226</G>
-              <B>150</B>
-              <A>255</A>
-            </ColorAll_Fixed>
-          </Sprite>
-        </DrawingValues>
-        <RendererCommonValues>
-          <AlphaBlend>1</AlphaBlend>
-          <ColorTexture>Texture/bullet.png</ColorTexture>
-        </RendererCommonValues>
-        <Children />
-      </Node>
-      <Node>
-        <Name>r1b</Name>
-        <CommonValues>
-          <MaxGeneration>
-            <Infinite>True</Infinite>
-          </MaxGeneration>
-          <Life>
-            <Center>30</Center>
-            <Max>30</Max>
-            <Min>30</Min>
-          </Life>
-          <GenerationTime>
-            <Center>29</Center>
-            <Max>29</Max>
-            <Min>29</Min>
-          </GenerationTime>
-        </CommonValues>
-        <LocationValues>
-          <Fixed>
-            <Location>
-              <X>-0.12</X>
-              <Y>0</Y>
-              <Z>0</Z>
-            </Location>
-          </Fixed>
-        </LocationValues>
-        <ScalingValues>
-          <Fixed>
-            <Scale>
-              <X>0.32</X>
-              <Y>0.1</Y>
-              <Z>1</Z>
-            </Scale>
-          </Fixed>
-        </ScalingValues>
-        <DrawingValues>
-          <Sprite>
-            <Billboard>4</Billboard>
+            <Billboard>2</Billboard>
             <ColorAll_Fixed>
               <R>255</R>
               <G>226</G>
@@ -316,15 +185,6 @@
             </Location>
           </Fixed>
         </LocationValues>
-        <RotationValues>
-          <Fixed>
-            <Rotation>
-              <X>90</X>
-              <Y>0</Y>
-              <Z>0</Z>
-            </Rotation>
-          </Fixed>
-        </RotationValues>
         <ScalingValues>
           <Fixed>
             <Scale>
@@ -336,7 +196,7 @@
         </ScalingValues>
         <DrawingValues>
           <Sprite>
-            <Billboard>4</Billboard>
+            <Billboard>2</Billboard>
             <ColorAll_Fixed>
               <R>255</R>
               <G>170</G>
@@ -377,15 +237,6 @@
             </Location>
           </Fixed>
         </LocationValues>
-        <RotationValues>
-          <Fixed>
-            <Rotation>
-              <X>90</X>
-              <Y>0</Y>
-              <Z>0</Z>
-            </Rotation>
-          </Fixed>
-        </RotationValues>
         <ScalingValues>
           <Fixed>
             <Scale>
@@ -397,59 +248,7 @@
         </ScalingValues>
         <DrawingValues>
           <Sprite>
-            <Billboard>4</Billboard>
-            <ColorAll_Fixed>
-              <R>255</R>
-              <G>226</G>
-              <B>150</B>
-              <A>255</A>
-            </ColorAll_Fixed>
-          </Sprite>
-        </DrawingValues>
-        <RendererCommonValues>
-          <AlphaBlend>1</AlphaBlend>
-          <ColorTexture>Texture/bullet.png</ColorTexture>
-        </RendererCommonValues>
-        <Children />
-      </Node>
-      <Node>
-        <Name>r2b</Name>
-        <CommonValues>
-          <MaxGeneration>
-            <Infinite>True</Infinite>
-          </MaxGeneration>
-          <Life>
-            <Center>30</Center>
-            <Max>30</Max>
-            <Min>30</Min>
-          </Life>
-          <GenerationTime>
-            <Center>29</Center>
-            <Max>29</Max>
-            <Min>29</Min>
-          </GenerationTime>
-        </CommonValues>
-        <LocationValues>
-          <Fixed>
-            <Location>
-              <X>-0.24</X>
-              <Y>0.14</Y>
-              <Z>0</Z>
-            </Location>
-          </Fixed>
-        </LocationValues>
-        <ScalingValues>
-          <Fixed>
-            <Scale>
-              <X>0.32</X>
-              <Y>0.1</Y>
-              <Z>1</Z>
-            </Scale>
-          </Fixed>
-        </ScalingValues>
-        <DrawingValues>
-          <Sprite>
-            <Billboard>4</Billboard>
+            <Billboard>2</Billboard>
             <ColorAll_Fixed>
               <R>255</R>
               <G>226</G>
@@ -490,15 +289,6 @@
             </Location>
           </Fixed>
         </LocationValues>
-        <RotationValues>
-          <Fixed>
-            <Rotation>
-              <X>90</X>
-              <Y>0</Y>
-              <Z>0</Z>
-            </Rotation>
-          </Fixed>
-        </RotationValues>
         <ScalingValues>
           <Fixed>
             <Scale>
@@ -510,7 +300,7 @@
         </ScalingValues>
         <DrawingValues>
           <Sprite>
-            <Billboard>4</Billboard>
+            <Billboard>2</Billboard>
             <ColorAll_Fixed>
               <R>255</R>
               <G>170</G>

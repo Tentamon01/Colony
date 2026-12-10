@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<EffekseerProject>
+  <Root>
+    <Name>Root</Name>
+    <Children>
+      <Node>
+        <Name>s</Name>
+        <CommonValues>
+          <MaxGeneration>
+            <Infinite>True</Infinite>
+          </MaxGeneration>
+          <Life>
+            <Center>30</Center>
+            <Max>30</Max>
+            <Min>30</Min>
+          </Life>
+          <GenerationTime>
+            <Center>29</Center>
+            <Max>29</Max>
+            <Min>29</Min>
+          </GenerationTime>
+        </CommonValues>
+        <ScalingValues>
+          <Fixed>
+            <Scale>
+              <X>1.2</X>
+              <Y>0.25</Y>
+              <Z>1</Z>
+            </Scale>
+          </Fixed>
+        </ScalingValues>
+        <DrawingValues>
+          <Sprite>
+            <Billboard>1</Billboard>
+          </Sprite>
+        </DrawingValues>
+        <RendererCommonValues>
+          <AlphaBlend>2</AlphaBlend>
+          <ColorTexture>Texture/tracer.png</ColorTexture>
+        </RendererCommonValues>
+        <Children />
+      </Node>
+    </Children>
+  </Root>
+  <ToolVersion>1.6</ToolVersion>
+  <Version>3</Version>
+  <StartFrame>0</StartFrame>
+  <EndFrame>30</EndFrame>
+  <IsLoop>True</IsLoop>
+</EffekseerProject>

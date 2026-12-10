@@ -105,6 +105,8 @@ export class RunScene extends Scene {
     const supply = many(box(0.8, 0.8, 0.8, hex(0xffffff)), 8, glow);
     // A round in flight is the faction's own projectile effect, carried along the shot's path.
     const flying = new Map<object, HeldEffect>();
+    let lastVolley = -1;
+    const born = new Map<object, { dx: number; dy: number; dz: number; t: number }>();
     const ticking = new Map<object, HeldEffect>();
     const orbiting: HeldEffect[] = [];
     const auraFx: { fx?: HeldEffect; reach: number } = { reach: 0 };
@@ -268,7 +270,6 @@ export class RunScene extends Scene {
         else {
           const clip = moved ? (shooting ? 'walkAttack' : 'walk') : shooting ? 'attack' : 'idle';
           wear(this.world, player, poses, clip, performance.now() / 1000);
-          flashes.update('player', faction.id, this.slot, clip, performance.now() / 1000, [p.x, 0, p.z], p.facing);
         }
         t.position = [p.x, 0, p.z]; t.rotation = quatYaw(p.facing); t.teleported = true;
         if (fell) playerAura?.end(); else playerAura?.move([p.x, 0, p.z], p.facing);
@@ -299,11 +300,19 @@ export class RunScene extends Scene {
           draw(m, () => { for (const it of sim.pickups) if (it.kind === kind) put(m, [it.x, y, it.z], quatYaw(sim.time * 2)); });
         }
         const live = new Set<object>(sim.shots);
-        for (const [s, fx] of flying) if (!live.has(s)) { fx.end(); flying.delete(s); }
+        for (const [s, fx] of flying) if (!live.has(s)) { fx.end(); flying.delete(s); born.delete(s); }
         for (const s of sim.shots) {
           let fx = flying.get(s);
-          if (!fx) flying.set(s, fx = holdEffect(shotEffect(faction.id, this.slot, s.weapon), 0xffffff, 1.9));
-          fx.move([s.x, 1.0, s.z], Math.atan2(-s.vz, s.vx));
+          if (!fx) {
+            flying.set(s, fx = holdEffect(shotEffect(faction.id, this.slot, s.weapon), 0xffffff, 1.9));
+            // One muzzle flash per volley, when the shot really leaves the gun.
+            if (s.weapon === 'gun' && sim.time !== lastVolley) { lastVolley = sim.time; flashes.once(faction.id, this.slot, [sim.player.x, 0, sim.player.z], sim.player.facing); }
+            // It leaves from the muzzle, then settles onto its flight line.
+            const mz = flashes.where(faction.id, this.slot, [sim.player.x, 0, sim.player.z], sim.player.facing);
+            if (mz) born.set(s, { dx: mz[0] - s.x, dy: mz[1] - 1.0, dz: mz[2] - s.z, t: sim.time });
+          }
+          const b = born.get(s), k = b ? Math.max(0, 1 - (sim.time - b.t) / 0.2) : 0;
+          fx.move([s.x + (b ? b.dx * k : 0), 1.0 + (b ? b.dy * k : 0), s.z + (b ? b.dz * k : 0)], Math.atan2(-s.vz, s.vx));
         }
         const armed = new Set<object>(sim.bombs);
         for (const [b, fx] of ticking) if (!armed.has(b)) { fx.end(); ticking.delete(b); }

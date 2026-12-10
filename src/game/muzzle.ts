@@ -26,5 +26,21 @@ export class MuzzleFlashes {
     playEffect(name, [at[0] + (m[0] * c + m[2] * s) * scale, at[1] + m[1] * scale, at[2] + (-m[0] * s + m[2] * c) * scale], yaw, scale * size);
   }
 
+  /** Where the muzzle is in the world, for a body at `at` facing `yaw`, as the attack pose holds it. */
+  where(faction: string, slot: number, at: Vec3, yaw: number, scale = 1): Vec3 | undefined {
+    const m = muzzleAt(faction, slot, { clip: 'attack', t: 0 });
+    if (!m) return undefined;
+    const c = Math.cos(yaw), s = Math.sin(yaw);
+    return [at[0] + (m[0] * c + m[2] * s) * scale, at[1] + m[1] * scale, at[2] + (-m[0] * s + m[2] * c) * scale];
+  }
+
+  /** One flash for one real shot, at the muzzle. */
+  once(faction: string, slot: number, at: Vec3, yaw: number, scale = 1): void {
+    const effect = muzzleEffect(faction, slot), where = this.where(faction, slot, at, yaw, scale);
+    if (!effect || !where) return;
+    const [name, size = 1] = effect;
+    playEffect(name, where, yaw, scale * size);
+  }
+
   forget(who: unknown): void { this.shown.delete(who); }
 }
