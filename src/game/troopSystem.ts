@@ -9,7 +9,10 @@ import { wear } from './puppet';
 import type { Puppet } from './puppet';
 import { announce } from './announce';
 import type { IconName } from './icons';
-import { Troops } from './troops';
+import { Troops, TROOPS } from './troops';
+import { desk } from './training';
+import type { Save } from './progression';
+import { writeSave } from './storage';
 import type { Order, Troop, TroopKind } from './troops';
 import { MuzzleFlashes } from './muzzle';
 import { unitAura } from './auras';
@@ -37,7 +40,10 @@ export class TroopSystem implements System {
   private readonly bar = document.querySelector<HTMLElement>('#orders')!;
   private readonly boxEl = document.querySelector<HTMLElement>('#dragBox')!;
 
-  constructor(ground: Ground, fog: Fog, private readonly baseSystem: BaseSystem, private readonly art: TroopArt) {
+  private mustered = false;
+  private saved = '';
+
+  constructor(ground: Ground, fog: Fog, private readonly baseSystem: BaseSystem, private readonly art: TroopArt, private readonly save: Save) {
     this.troops = new Troops(ground, fog);
   }
 
@@ -54,13 +60,41 @@ export class TroopSystem implements System {
       return b;
     }));
     this.bar.hidden = true;
+    const count = (kind: TroopKind, list: { kind: TroopKind }[]) => list.filter((t) => t.kind === kind).length;
+    desk.current = {
+      status: () => {
+        const base = this.baseSystem.current;
+        if (!base || !base.buildings.some((b) => b.kind === 'barracks' && !b.left)) return null;
+        const t = this.troops;
+        return { have: { guard: count('guard', t.list), scout: count('scout', t.list) }, queued: { guard: count('guard', t.queue), scout: count('scout', t.queue) }, room: t.room(base), next: t.queue[0]?.left ?? 0 };
+      },
+      train: (kind) => {
+        const base = this.baseSystem.current;
+        if (!base || this.troops.room(base) <= 0 || base.credits < TROOPS[kind].price) return false;
+        base.credits -= TROOPS[kind].price;
+        this.troops.queue.push({ kind, left: TROOPS[kind].time });
+        this.remember();
+        return true;
+      },
+    };
   }
 
-  dispose(): void { this.bar.replaceChildren(); this.bar.hidden = true; this.boxEl.hidden = true; }
+  /** The troops, standing and coming, go into the save. */
+  private remember(): void {
+    const all = [...this.troops.list, ...this.troops.queue];
+    this.save.troops = { guard: all.filter((t) => t.kind === 'guard').length, scout: all.filter((t) => t.kind === 'scout').length };
+    const key = JSON.stringify(this.save.troops);
+    if (key !== this.saved) { this.saved = key; writeSave(this.save); }
+  }
+
+  dispose(): void { desk.current = null; this.bar.replaceChildren(); this.bar.hidden = true; this.boxEl.hidden = true; }
 
   fixedUpdate(dt: number): void {
     const base = this.baseSystem.current;
-    if (base) this.troops.step(dt, base, this.baseSystem.raiders);
+    if (!base) return;
+    if (!this.mustered && base.buildings.some((b) => b.kind === 'barracks' && !b.left)) { this.mustered = true; this.troops.muster(base, this.save.troops ?? {}); this.saved = JSON.stringify(this.save.troops ?? {}); }
+    this.troops.step(dt, base, this.baseSystem.raiders);
+    if (this.mustered) this.remember();
   }
 
   update(): void {

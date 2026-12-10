@@ -49,6 +49,8 @@ export interface Building { id: number; kind: Kind; x: number; z: number; rank: 
 
 /** Seconds a building takes to go up: short, a little longer for dearer ones. */
 export const buildTime = (kind: Kind): number => Math.min(10, 3 + KINDS[kind].cost / 500);
+/** Seconds a building takes in the build bar before it can be placed. */
+export const produceTime = (kind: Kind): number => Math.min(24, 4 + KINDS[kind].cost / 250);
 export const ready = (b: { left?: number }): boolean => !b.left;
 
 /** The rank of each run bonus a saved base gives. */
@@ -83,19 +85,20 @@ export class Base {
   get demand(): number { return this.buildings.reduce((sum, b) => sum + (ready(b) ? KINDS[b.kind].power : 0), 0); }
 
   /** Why it can't go here, or null when it can. */
-  refusal(kind: Kind, x: number, z: number): string | null {
+  refusal(kind: Kind, x: number, z: number, paid = false): string | null {
     if (KINDS[kind].perk && this.buildings.some((b) => b.kind === kind)) return 'You already have it.';
-    if (this.credits < KINDS[kind].cost) return 'Not enough credits.';
+    if (!paid && this.credits < KINDS[kind].cost) return 'Not enough credits.';
     if (![this.hq, ...this.buildings].some((b) => Math.hypot(x - b.x, z - b.z) <= BUILD_RADIUS)) return 'Too far from your buildings.';
     return this.ground.isFree(x, z, KINDS[kind].radius) ? null : 'Something is in the way.';
   }
 
-  build(kind: Kind, x: number, z: number): Building | null {
-    if (this.refusal(kind, x, z)) return null;
+  /** `paid`: the building was made in the build bar, where its price was taken and its time spent, so it stands at once. */
+  build(kind: Kind, x: number, z: number, paid = false): Building | null {
+    if (this.refusal(kind, x, z, paid)) return null;
     const { cost, radius } = KINDS[kind];
     const area = { x, z, r: radius };
-    const building = { id: this.nextId++, kind, x, z, rank: 1, spent: cost, area, health: KINDS[kind].hp, left: buildTime(kind) };
-    this.credits -= cost;
+    const building: Building = { id: this.nextId++, kind, x, z, rank: 1, spent: cost, area, health: KINDS[kind].hp, ...(paid ? {} : { left: buildTime(kind) }) };
+    if (!paid) this.credits -= cost;
     this.ground.obstacles.push(area);
     this.buildings.push(building);
     return building;

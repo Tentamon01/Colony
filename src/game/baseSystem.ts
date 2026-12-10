@@ -10,7 +10,7 @@ import { wornCameo } from './cameo';
 import { weather } from './art/weather';
 import { announce } from './announce';
 import type { Line } from './announce';
-import { Base, KINDS, buildTime, harvesterCount, loadValue, ready } from './base';
+import { Base, KINDS, buildTime, harvesterCount, loadValue, produceTime, ready } from './base';
 import type { Fog } from './fog';
 import { Raids } from './raid';
 import type { Building, Kind } from './base';
@@ -64,9 +64,12 @@ export class BaseSystem implements System {
   private readonly entities = new Map<number, Entity[]>();
   private readonly sites = new Map<number, Site>();
   private trucks: Truck[] = [];
+  /** What each tab of the build bar is making: paid for, then ready to place once its time is up. One at a time per tab. */
+  private readonly making = new Map<string, { kind: Kind; left: number }>();
   private readonly el = (id: string) => document.querySelector<HTMLElement>(id)!;
   private readonly info = document.createElement('span');
   private readonly buildButtons = new Map<Kind, HTMLButtonElement>();
+  private readonly cardTab = new Map<Kind, string>();
   private readonly upgradeButton = document.createElement('button');
   private readonly sellButton = document.createElement('button');
   private readonly repairButton = document.createElement('button');
@@ -84,8 +87,11 @@ export class BaseSystem implements System {
     this.raids.wait = this.save.raidWait ?? this.raids.wait;
     const button = (b: HTMLButtonElement, onClick: () => void) => { b.type = 'button'; b.addEventListener('click', onClick); return b; };
     for (const kind of Object.keys(KINDS) as Kind[]) {
-      const b = button(document.createElement('button'), () => { this.placing = kind; this.selected = null; this.message = 'Click to place. Right-click or Esc cancels.'; b.blur(); });
+      const tab = KINDS[kind].dps ? '#tab-defences' : KINDS[kind].perk ? '#tab-upgrades' : '#tab-structures';
+      const b = button(document.createElement('button'), () => { this.pick(kind, tab); b.blur(); });
+      b.addEventListener('contextmenu', (e) => { e.preventDefault(); this.cancel(tab, kind); });
       b.className = 'card';
+      b.append(Object.assign(document.createElement('i'), { className: 'fill' }));
       const price = document.createElement('small');
       price.textContent = String(KINDS[kind].cost);
       const label = Object.assign(document.createElement('span'), { textContent: buildingName(this.faction, kind) });
@@ -93,7 +99,8 @@ export class BaseSystem implements System {
       b.hidden = !canBuild(this.save, kind);
       b.disabled = true;
       this.buildButtons.set(kind, b);
-      this.el(KINDS[kind].dps ? '#tab-defences' : KINDS[kind].perk ? '#tab-upgrades' : '#tab-structures').append(b);
+      this.cardTab.set(kind, tab);
+      this.el(tab).append(b);
     }
     this.el('#selection').append(this.info, button(this.upgradeButton, () => this.upgrade()), button(this.sellButton, () => this.sell()), button(this.skinButton, () => this.nextSkin()), button(this.repairButton, () => { if (this.selected && this.base!.repair(this.selected)) this.store(); }));
     this.upgradeButton.hidden = this.sellButton.hidden = this.repairButton.hidden = this.skinButton.hidden = true;
@@ -109,7 +116,11 @@ export class BaseSystem implements System {
     this.save.base = { ...base.hq, buildings: base.buildings.map(({ kind, x, z, rank, spent, health, skin, left }) => ({ kind, x, z, rank, spent, health, skin, ...(left ? { left } : {}) })) };
     this.save.seen = this.fog.encode();
     this.save.raidWait = this.raids.wait;
+    // Whatever is still in the build bar is given back, so that leaving never costs credits.
+    const held = [...this.making.values()].reduce((sum, m) => sum + KINDS[m.kind].cost, 0);
+    this.save.credits += held;
     writeSave(this.save);
+    this.save.credits -= held;
   };
 
   get current(): Base | null { return this.base; }
@@ -124,7 +135,7 @@ export class BaseSystem implements System {
     Object.defineProperty(base, 'credits', { get: () => save.credits, set: (v: number) => { save.credits = v; } });
     this.base = base;
     for (const saved of save.base?.buildings ?? []) {
-      const building = base.restore(saved);
+      const building = base.restore({ ...saved, skin: Math.min(saved.skin ?? 0, HQ_SKINS.length - 1) });
       this.show(building);
     }
     for (const building of base.buildings) this.crew(building);
@@ -152,6 +163,7 @@ export class BaseSystem implements System {
   fixedUpdate(dt: number): void {
     for (const truck of this.trucks) this.drive(truck, dt);
     if (!this.base) return;
+    for (const m of this.making.values()) m.left = Math.max(0, m.left - dt);
     for (const b of this.base.step(dt)) this.finish(b);
     if (!this.save.peaceful || this.raids.active) this.raid(dt);
     this.fog.reveal(this.base.hq.x, this.base.hq.z, 12);
@@ -160,7 +172,7 @@ export class BaseSystem implements System {
 
   private raid(dt: number): void {
     this.news.left -= dt;
-    const { message, lost } = this.raids.step(dt, this.base!, this.ground.half);
+    const { message, lost } = this.raids.step(dt, this.base!, Math.min(this.ground.half, 36));
     if (message.startsWith('Raid')) sfx('siren');
     if (lost.length) sfx('blast');
     // Defences firing.
@@ -198,6 +210,34 @@ export class BaseSystem implements System {
     });
   }
 
+  /** A click on a card: start making it, or, once it is made, pick it up to place. */
+  private pick(kind: Kind, tab: string): void {
+    const base = this.base;
+    if (!base) return;
+    const made = this.making.get(tab);
+    if (made) {
+      if (made.kind !== kind) return;
+      if (made.left > 0) { this.message = `Building ${buildingName(this.faction, kind)}: ${Math.ceil(made.left)}s.`; return; }
+      this.placing = kind; this.selected = null; this.message = 'Click to place. Right-click or Esc cancels.';
+      return;
+    }
+    if (base.credits < KINDS[kind].cost) { sfx('deny'); this.message = 'Not enough credits.'; void announce('no-credits'); return; }
+    base.credits -= KINDS[kind].cost;
+    this.making.set(tab, { kind, left: produceTime(kind) });
+    this.message = `Building ${buildingName(this.faction, kind)}. Right-click its card to cancel.`;
+    this.shown = '';
+  }
+
+  /** Stops what a tab is making and gives the credits back. */
+  private cancel(tab: string, kind: Kind): void {
+    const made = this.making.get(tab);
+    if (!made || made.kind !== kind || !this.base) return;
+    this.base.credits += KINDS[kind].cost;
+    this.making.delete(tab);
+    if (this.placing === kind) this.placing = null;
+    this.message = ''; this.shown = '';
+  }
+
   private pointerOnGround(): Point {
     const { input, renderer } = this.scene.engine;
     const { origin, direction } = renderer.screenRay(input.pointer.x, input.pointer.y);
@@ -207,9 +247,11 @@ export class BaseSystem implements System {
 
   private put(kind: Kind, at: Point): void {
     const base = this.base!;
-    const refusal = base.refusal(kind, at.x, at.z);
+    const refusal = base.refusal(kind, at.x, at.z, true);
     if (refusal) { sfx('deny'); this.message = refusal; void announce(refusal.includes('credits') ? 'no-credits' : 'cannot-build'); return; }
-    const building = base.build(kind, at.x, at.z)!;
+    const building = base.build(kind, at.x, at.z, true)!;
+    this.making.delete(this.cardTab.get(kind)!);
+    this.shown = '';
     this.show(building);
     this.placing = null; this.message = '';
     sfx('build');
@@ -358,6 +400,21 @@ export class BaseSystem implements System {
     this.el('#powerFill').style.width = `${supply ? Math.min(100, (demand / supply) * 100) : 0}%`;
   }
 
+  /** The build bar: a card fills while its building is made and says READY when it can be placed. */
+  private showMaking(): void {
+    for (const [kind, b] of this.buildButtons) {
+      const made = this.making.get(this.cardTab.get(kind)!);
+      const mine = made?.kind === kind;
+      const total = produceTime(kind);
+      const fill = b.querySelector<HTMLElement>('.fill')!;
+      fill.style.height = mine ? `${(made.left / total) * 100}%` : '0';
+      b.classList.toggle('making', !!mine && made.left > 0);
+      b.classList.toggle('done', !!mine && made.left <= 0);
+      const small = b.querySelector('small')!;
+      small.textContent = mine ? (made.left > 0 ? `${Math.ceil(made.left)}s` : 'READY') : String(KINDS[kind].cost);
+    }
+  }
+
   private showPanel(): void {
     const base = this.base!, s = this.selected;
     this.showMoney();
@@ -365,11 +422,15 @@ export class BaseSystem implements System {
     this.wasLow = this.lowPower;
     const picked = s ? `${buildingName(this.faction, s.kind)}, ${s.left ? `building ${Math.floor((1 - s.left / buildTime(s.kind)) * 100)}%` : `rank ${s.rank}`}, ${Math.ceil(s.health)}/${KINDS[s.kind].hp} HP` : '';
     const text = this.message || picked;
-    const key = `${text}|${s?.id}|${s?.rank}|${base.credits}|${base.buildings.length}`;
+    this.showMaking();
+    const key = `${text}|${s?.id}|${s?.rank}|${base.credits}|${base.buildings.length}|${[...this.making.values()].map((m) => m.kind + (m.left > 0)).join()}`;
     if (key === this.shown) return;
     this.shown = key;
     this.info.textContent = text;
-    for (const [kind, b] of this.buildButtons) b.disabled = base.credits < KINDS[kind].cost || (!!KINDS[kind].perk && base.buildings.some((x) => x.kind === kind));
+    for (const [kind, b] of this.buildButtons) {
+      const made = this.making.get(this.cardTab.get(kind)!);
+      b.disabled = made ? made.kind !== kind : base.credits < KINDS[kind].cost || (!!KINDS[kind].perk && base.buildings.some((x) => x.kind === kind));
+    }
     this.upgradeButton.hidden = this.sellButton.hidden = this.skinButton.hidden = !s;
     if (s?.left) this.upgradeButton.hidden = true;
     if (s) this.skinButton.textContent = `Skin: ${HQ_SKINS[s.skin ?? 0]!.name}`;

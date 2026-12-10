@@ -40,6 +40,8 @@ export interface Save {
   seen?: string;
   /** Seconds to the next raid, so that leaving the base does not put it off. */
   raidWait?: number;
+  /** Troops trained at the barracks, standing or coming. */
+  troops?: { guard?: number; scout?: number };
   /** Which headquarters skin is worn. */
   hqSkin?: number;
   /** No raids. */

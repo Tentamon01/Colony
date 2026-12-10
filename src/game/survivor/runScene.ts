@@ -70,7 +70,7 @@ export class RunScene extends Scene {
     };
 
     const area = this.area, HALF = area.half;
-    place(terrain(HALF, map, 1), [0, 0, 0]);
+    place(terrain(HALF, map, HALF > 200 ? 2 : 1), [0, 0, 0]);
     place(pebbles(HALF, map, 5000), [0, 0, 0]);
     const random = makeRandom(area.seed);
     // A handful of rock shapes, each drawn many times over.

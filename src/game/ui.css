@@ -115,3 +115,9 @@ button:active:not(:disabled) { box-shadow: inset 2px 2px 4px #000c; }
 #settings select { background: #101315; color: var(--text); border: 1px solid var(--line); padding: 4px; }
 #panel footer { flex-wrap: wrap; justify-content: space-between; gap: 6px; }
 #panel footer label { flex-basis: 100%; }
+
+/* The build bar: a card darkens from the top down while its building is made, and glows once it is ready. */
+.card .fill { position: absolute; left: 0; right: 0; top: 0; background: #000a; pointer-events: none; }
+.card.making { border-color: #6a7a86; }
+.card.done { border-color: #7cf0a0; box-shadow: 0 0 10px #7cf0a099; }
+.card.done small { color: #7cf0a0; }

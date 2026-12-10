@@ -8,8 +8,8 @@ export const STYLES = ['passes', 'craters', 'mesas', 'divides', 'outcrops'] as c
 export type Style = (typeof STYLES)[number];
 export interface BigMap { id: string; name: string; style: Style; seed: number; half: number; rocks: Spot[]; ore: { x: number; z: number }[]; starts: { x: number; z: number }[] }
 
-export const SURVIVOR_HALF = 120;
-export const WAR_HALF = 100;
+export const SURVIVOR_HALF = 300;
+export const WAR_HALF = 220;
 const OPEN = 14;
 
 function chance(seed: number): () => number {
@@ -84,7 +84,7 @@ function oreRound(random: () => number, x: number, z: number, rings: [count: num
 
 function survivorMap(id: string, name: string, style: Style, seed: number): BigMap {
   const random = chance(seed), half = SURVIVOR_HALF;
-  const ore = oreRound(random, 0, 0, [[1, 18], [4, 48], [6, 88]]);
+  const ore = oreRound(random, 0, 0, [[1, 18], [4, 48], [6, 88], [8, 150], [10, 230]]);
   const rocks = clear(features(style, random, half), half, [{ x: 0, z: 0, r: OPEN }, ...ore.map((o) => ({ ...o, r: 5 }))]);
   return { id, name, style, seed, half, rocks, ore, starts: [{ x: 0, z: 0 }] };
 }

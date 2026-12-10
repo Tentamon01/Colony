@@ -30,6 +30,7 @@ import { CommandSystem } from './commandSystem';
 import { puppet, wear } from './puppet';
 import { Ground } from './ground';
 import { CLEAR, LAYOUTS } from './layouts';
+import type { Spot } from './layouts';
 import type { Circle } from './ground';
 import { clearEffects } from './effects';
 import { buildingSites } from './sites';
@@ -38,7 +39,8 @@ import type { Site } from './baseSystem';
 import type { Entity, Handle } from '@engine/index';
 import { sfx } from './sound';
 
-const HALF = 24;
+/** Half the width of the base ground: three times what it was, so that there is a long way to explore. */
+const HALF = 72;
 
 /** The first landing: bare ground, rocks and the command vehicle. */
 export class ColonyScene extends Scene {
@@ -59,8 +61,8 @@ export class ColonyScene extends Scene {
       return e;
     };
 
-    place(terrain(HALF, map), [0, 0, 0]);
-    place(pebbles(HALF, map), [0, 0, 0]);
+    place(terrain(HALF, map, 0.7), [0, 0, 0]);
+    place(pebbles(HALF, map, 7000), [0, 0, 0]);
     const unitSkin = r.createMaterial({ vertexColors: true, flatShading: true, map: plating(7), bumpScale: 0.015, roughness: 0.7, metalness: 0.2 });
     /** Places a soldier or vehicle in its plated skin. */
     const smoothSkin = r.createMaterial({ vertexColors: true, map: grime(5), bumpScale: 0.01, roughness: 0.7, metalness: 0.25 });
@@ -86,13 +88,15 @@ export class ColonyScene extends Scene {
     });
     let lit = false, spots: Vec3[] = [];
     let moving: { moves: Moving[]; smoke: Vec3[] } = { moves: [], smoke: [] }, hqParts: number[] = [];
+    /** Null Choir walls are kept clean: they wear a third as much as the others. */
+    const skinWear = (skin: number) => HQ_SKINS[skin]!.wear * (faction.id === 'violet' ? 0.3 : 1);
     const skinMaterials = HQ_SKINS.map(({ plates }) => r.createMaterial({ vertexColors: true, flatShading: true, map: plating(plates), bumpScale: 0.03, roughness: 0.75, metalness: 0.15 }));
     // The same plating on a headquarters made in Blender, over its rounded shading.
     const roundedMaterials = HQ_SKINS.map(({ plates }) => r.createMaterial({ vertexColors: true, map: plating(plates), bumpScale: 0.03, roughness: 0.75, metalness: 0.15 }));
     /** Puts the headquarters on in a skin: its own mesh, plating and lamp places. */
     const wearSkin = (skin: number) => {
       const hq = factionHq(faction.id, faction.accent, skin);
-      const { wear } = HQ_SKINS[skin]!;
+      const wear = skinWear(skin);
       const swap = (entity: number, mesh: MeshData) => {
         const m = this.world.get(entity, MeshRenderer)!;
         if (m.handle) { r.destroy(m.handle); m.handle = 0; r.release(m.geometry); }
@@ -120,7 +124,9 @@ export class ColonyScene extends Scene {
 
     const random = makeRandom(map.seed);
     const layout = LAYOUTS[map.id]!;
-    const ore = layout.ore;
+    // The map's own ore lies near the start; more waits further out, one field in each direction at each of three distances.
+    const farOre = [34, 48, 62].flatMap((d, ring) => [0, 1, 2, 3].map((k) => { const a = ((k * 90 + ring * 37 + (map.seed % 40)) * Math.PI) / 180; return { x: Math.cos(a) * d, z: Math.sin(a) * d }; }));
+    const ore = [...layout.ore, ...farOre];
     const obstacles: Circle[] = ore.map((o, i) => {
       place(crystals(map.seed + i), [o.x, 0, o.z]);
       place(crystals(map.seed + i + 9), [o.x + 0.7, 0, o.z - 0.4], 2);
@@ -133,8 +139,17 @@ export class ColonyScene extends Scene {
       place(rock(spot.r, map.seed + 100 + i, map), [spot.x, 0, spot.z], random() * Math.PI);
       obstacles.push({ x: spot.x, z: spot.z, r: spot.r * 0.9 });
     });
+    // Beyond the designed ground, boulders and heaps spaced so that there are always ways between them.
+    const scattered: Spot[] = [];
+    for (let i = 0; i < 700 && scattered.length < 190; i++) {
+      const x = (random() - 0.5) * (HALF * 2 - 4), z = (random() - 0.5) * (HALF * 2 - 4), r = 0.8 + random() * 1.1;
+      if (Math.max(Math.abs(x), Math.abs(z)) < 27 || [...ore, ...built].some((o) => Math.hypot(x - o.x, z - o.z) < 6) || scattered.some((o) => Math.hypot(x - o.x, z - o.z) < 6)) continue;
+      scattered.push({ x, z, r });
+      place(rock(r, map.seed + 600 + i, map), [x, 0, z], random() * Math.PI);
+      obstacles.push({ x, z, r: r * 0.9 });
+    }
     // Loose stones between, small enough never to close a way.
-    for (let i = 0; i < 24; i++) {
+    for (let i = 0; i < 160; i++) {
       const x = (random() - 0.5) * (HALF * 2 - 2), z = (random() - 0.5) * (HALF * 2 - 2);
       if (Math.hypot(x, z) < CLEAR || [...ore, ...layout.rocks, ...built].some((o) => Math.hypot(x - o.x, z - o.z) < 3)) continue;
       place(rock(0.3, map.seed + 400 + i, map), [x, 0, z], random() * Math.PI);
@@ -193,7 +208,7 @@ export class ColonyScene extends Scene {
       let m = made.get(`${kind}:${skin}`);
       if (!m) {
         const raw = factionBuilding(faction.id, faction.accent, kind, skin);
-        m = { ...raw, body: hqBody(raw, 20 + Object.keys(KINDS).indexOf(kind), HQ_SKINS[skin]!.wear) };
+        m = { ...raw, body: hqBody(raw, 20 + Object.keys(KINDS).indexOf(kind), skinWear(skin)) };
         made.set(`${kind}:${skin}`, m);
       }
       return m;
@@ -238,7 +253,7 @@ export class ColonyScene extends Scene {
     const HQ_SECONDS = 4;
     let rising: { site: Site; since: number } | null = null;
     const raise = (position: Vec3) => {
-      const body = hqBody(factionHq(faction.id, faction.accent, skinIndex), 5, HQ_SKINS[skinIndex]!.wear);
+      const body = hqBody(factionHq(faction.id, faction.accent, skinIndex), 5, skinWear(skinIndex));
       rising = { site: site(`hq:${skinIndex}`, body, HQ_RADIUS, skinIndex, position), since: performance.now() };
       this.world.get(base, Transform)!.scale = [0, 0, 0];
     };
@@ -273,7 +288,7 @@ export class ColonyScene extends Scene {
         scout: puppet(r, (pose) => unitMesh(faction.id, 2, faction.accent, pose, 10)),
       },
       gunners: { guard: { faction: faction.id, slot: 0, accent: faction.accent }, scout: { faction: faction.id, slot: 2, accent: faction.accent } },
-    }));
+    }, this.save));
     const truck = puppet(r, (pose) => skinned(weather(commandTruck(faction.accent, pose), 3, 0.5)));
     const was: Vec3 = [0, 0, 0];
     this.addSystem({

@@ -5,12 +5,13 @@ import type { Ground, Point } from './ground';
 import type { Raider } from './raid';
 
 export const TROOPS = {
-  guard: { health: 100, speed: 3, dps: 10, range: 4, sight: 7 },
-  scout: { health: 60, speed: 4.5, dps: 4, range: 3, sight: 11 },
+  guard: { health: 100, speed: 3, dps: 10, range: 4, sight: 7, price: 150, time: 8 },
+  scout: { health: 60, speed: 4.5, dps: 4, range: 3, sight: 11, price: 100, time: 5 },
 } as const;
 export type TroopKind = keyof typeof TROOPS;
 export type Order = 'stay' | 'scout' | 'patrol' | 'auto' | 'move';
-const RESPAWN = 20;
+/** Troops a barracks can keep, before ranks: more with every second rank. */
+export const squadSize = (rank: number): number => 3 + Math.floor((rank - 1) / 2);
 const RADIUS = 0.4;
 
 export interface Troop extends Point {
@@ -21,7 +22,8 @@ export interface Troop extends Point {
 export class Troops {
   readonly list: Troop[] = [];
   private nextId = 1;
-  private readonly respawns = new Map<string, number>();
+  /** Troops being trained, one at a time, each paid for when it was ordered. */
+  readonly queue: { kind: TroopKind; left: number }[] = [];
 
   constructor(private readonly ground: Ground, private readonly fog: Fog, private readonly random: () => number = Math.random) {}
 
@@ -32,6 +34,25 @@ export class Troops {
       if (this.ground.isFree(p.x, p.z, RADIUS)) return p;
     }
     return { x: at.x, z: at.z + radius + 1 };
+  }
+
+  /** How many more can be trained: what the barracks can hold, less those out and those coming. */
+  room(base: Base): number {
+    const cap = base.buildings.filter((b) => b.kind === 'barracks' && !b.left).reduce((sum, b) => sum + squadSize(b.rank), 0);
+    return cap - this.list.length - this.queue.length;
+  }
+
+  /** Puts back troops that were saved, standing at their barracks. */
+  muster(base: Base, saved: Partial<Record<TroopKind, number>>): void {
+    const barracks = base.buildings.filter((b) => b.kind === 'barracks' && !b.left);
+    if (!barracks.length || this.list.length) return;
+    let i = 0;
+    for (const kind of Object.keys(TROOPS) as TroopKind[]) {
+      for (let n = 0; n < (saved[kind] ?? 0); n++, i++) {
+        const home = barracks[i % barracks.length]!, at = this.beside(home, home.area.r);
+        this.list.push({ ...at, id: this.nextId++, kind, home: home.id, health: TROOPS[kind].health, order: 'auto', path: [], checkpoints: [], next: 0, wait: 0, facing: 0 });
+      }
+    }
   }
 
   go(t: Troop, to: Point): boolean {
@@ -58,20 +79,19 @@ export class Troops {
   }
 
   step(dt: number, base: Base, raiders: Raider[]): void {
-    // Each barracks keeps its squad: 2 guards, one more for every second rank, and a scout.
     const barracks = base.buildings.filter((b) => b.kind === 'barracks' && !b.left);
     for (let i = this.list.length - 1; i >= 0; i--) if (!barracks.some((b) => b.id === this.list[i]!.home)) this.list.splice(i, 1);
-    for (const b of barracks) {
-      for (const [kind, want] of [['guard', 2 + Math.floor((b.rank - 1) / 2)], ['scout', 1]] as const) {
-        const have = this.list.filter((t) => t.home === b.id && t.kind === kind).length;
-        const key = `${b.id}:${kind}`;
-        if (have >= want) { this.respawns.delete(key); continue; }
-        // The first squad is there at once; the fallen take a while.
-        const left = (this.respawns.get(key) ?? 0) - dt;
-        if (left > 0) { this.respawns.set(key, left); continue; }
-        const at = this.beside(b, b.area.r);
-        this.list.push({ ...at, id: this.nextId++, kind, home: b.id, health: TROOPS[kind].health, order: 'auto', path: [], checkpoints: [], next: 0, wait: 0, facing: 0 });
-        if (have + 1 < want) this.respawns.set(key, 0);
+    const next = this.queue[0];
+    if (next && barracks.length) {
+      next.left -= dt;
+      if (next.left <= 0) {
+        // Out of the barracks that has the fewest.
+        const home = barracks.filter((b) => this.list.filter((t) => t.home === b.id).length < squadSize(b.rank)).sort((a, b) => this.list.filter((t) => t.home === a.id).length - this.list.filter((t) => t.home === b.id).length)[0];
+        if (home) {
+          this.queue.shift();
+          const at = this.beside(home, home.area.r);
+          this.list.push({ ...at, id: this.nextId++, kind: next.kind, home: home.id, health: TROOPS[next.kind].health, order: 'auto', path: [], checkpoints: [], next: 0, wait: 0, facing: 0 });
+        } else next.left = 0;
       }
     }
 
@@ -85,7 +105,7 @@ export class Troops {
         if (d <= best && r.health > 0) { target = r; best = d; }
       }
       t.firing = !!target && best <= spec.range;
-      if (t.health <= 0) { this.list.splice(i, 1); this.respawns.set(`${t.home}:${t.kind}`, RESPAWN); continue; }
+      if (t.health <= 0) { this.list.splice(i, 1); continue; }
       if (target && best <= spec.range) {
         target.health -= spec.dps * dt;
         t.facing = Math.atan2(-(target.z - t.z), target.x - t.x);
