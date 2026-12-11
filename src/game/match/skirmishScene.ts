@@ -126,7 +126,7 @@ export class SkirmishScene extends Scene {
     puffMesh.colors = new Float32Array(puffMesh.positions.length);
     for (let i = 0; i < puffMesh.positions.length; i += 3) {
       const k = (puffMesh.positions[i + 1]! + 1) / 2;
-      puffMesh.colors.set([0.02 + 0.1 * k, 0.018 + 0.085 * k, 0.04 + 0.12 * k], i);
+      puffMesh.colors.set([0.006 * k, 0.005 * k, 0.012 * k], i);
     }
     const cloudRandom = makeRandom(setup.seed + 9);
     const puffList: { x: number; z: number; size: number; phase: number; fade: number }[] = [];
@@ -134,7 +134,7 @@ export class SkirmishScene extends Scene {
       const px = x + (cloudRandom() - 0.5) * 2.4, pz = z + (cloudRandom() - 0.5) * 2.4;
       puffList.push({ x: px, z: pz, size: 2.3 + cloudRandom() * 1.7, phase: cloudRandom() * 6.28, fade: 1 - vision.uncovered(px, pz) });
     }
-    const puffs = many(puffMesh, puffList.length, r.createMaterial({ vertexColors: true, unlit: true, opacity: 0.92 }));
+    const puffs = many(puffMesh, puffList.length, r.createMaterial({ vertexColors: true, unlit: true, opacity: 0.97 }));
     puffs.castShadow = false;
     const layClouds = (time: number, dt: number) => {
       let n = 0;
