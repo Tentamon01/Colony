@@ -1,11 +1,23 @@
 /** Fence posts and gates for matches: round, so they match the circle they block, and they line up into a wall. First look; to be redrawn smooth in Blender once the style is approved. */
-import { merge } from '@engine/index';
+import { merge, scaleMesh, translate } from '@engine/index';
 import type { MeshData } from '@engine/index';
 import { ball, block, drum } from './shapes';
 
 const STEEL = 0x5d6572, BRASS = 0xc9a14a, DARK = 0x2a2d33, SLAG = 0x24201e, EMBER = 0xff6a2a, GLASS = 0xb9a6f0, NIGHT = 0x2c2540;
 
-export function fencePiece(faction: string, accent: number, gate: boolean): MeshData {
+/** A palisade is low and light; a stone wall is taller and broader. */
+export function wallPiece(faction: string, accent: number, gate: boolean, stone: boolean): MeshData {
+  const size = (m: MeshData) => (stone ? scaleMesh(m, 1.35, 1.5, 1.35) : scaleMesh(m, 1.1, 0.7, 1.1));
+  if (!gate) return size(fencePiece(faction, accent, false));
+  // A gate spans three tiles along x: a tall post on each outer tile and a lintel across the top, open in the middle.
+  const h = stone ? 2.3 : 1.2;
+  return merge([
+    translate(size(fencePiece(faction, accent, true)), -1, 0, 0), translate(size(fencePiece(faction, accent, true)), 1, 0, 0),
+    block(accent, 2.2, 0.16, 0.3, 0, h, 0), block(STEEL, 2.0, 0.1, 0.22, 0, h - 0.2, 0),
+  ]);
+}
+
+function fencePiece(faction: string, accent: number, gate: boolean): MeshData {
   const p: MeshData[] = [];
   if (faction === 'teal') {
     // Cinder: a block of slag with iron spikes.

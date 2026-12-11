@@ -25,8 +25,12 @@ export interface BuildingSpec {
   hits?: readonly Domain[];
   /** A wall piece: blocks the way, is never picked as a target on its own, and is drawn line by line. */
   wall?: boolean;
-  /** Your own side walks through a gate; everyone else is stopped. */
+  /** Your own side and its allies walk through a gate; everyone else is stopped, and a locked gate stops all. A gate is built on a finished wall piece of the kind it names in `replaces`, and takes its place. */
   gate?: boolean;
+  /** Ordinary weapons do this share of their damage to it; siege does the whole. */
+  armour?: number;
+  /** Can be built over a finished piece of this kind, which it replaces (a stone wall over a palisade). */
+  replaces?: string;
   /** A finished building of this kind must stand first. */
   needs?: string;
 }
@@ -38,12 +42,14 @@ export const BUILDINGS = {
   turret: { name: 'Gun post', cost: 500, hp: 500, radius: 1, power: -15, time: 6, sight: 9, range: 6, dps: 16 },
   tower: { name: 'Guard tower', cost: 400, hp: 450, radius: 0.8, power: -20, time: 9, sight: 15, range: 11, dps: 26, needs: 'barracks' },
   flak: { name: 'Flak tower', cost: 450, hp: 450, radius: 0.9, power: -25, time: 9, sight: 11, range: 9, dps: 30, hits: ['air'], needs: 'barracks' },
-  fence: { name: 'Fence', cost: 25, hp: 250, radius: 0.5, power: 0, time: 1.5, sight: 3, wall: true },
-  gate: { name: 'Gate', cost: 75, hp: 400, radius: 0.7, power: 0, time: 3, sight: 3, wall: true, gate: true, needs: 'fence' },
+  palisade: { name: 'Palisade', cost: 8, hp: 160, radius: 0.71, power: 0, time: 0.8, sight: 3, wall: true, armour: 0.6 },
+  palisadeGate: { name: 'Palisade gate', cost: 40, hp: 200, radius: 0.71, power: 0, time: 2, sight: 3, wall: true, gate: true, armour: 0.6, replaces: 'palisade' },
+  wall: { name: 'Stone wall', cost: 35, hp: 700, radius: 0.71, power: 0, time: 2.5, sight: 3, wall: true, armour: 0.25, needs: 'barracks', replaces: 'palisade' },
+  gate: { name: 'Stone gate', cost: 110, hp: 900, radius: 0.71, power: 0, time: 4, sight: 3, wall: true, gate: true, armour: 0.25, needs: 'barracks', replaces: 'wall' },
 } as const satisfies Record<string, BuildingSpec>;
 export type BuildingKind = keyof typeof BUILDINGS;
 
-export interface UnitSpec { name: string; cost: number; hp: number; radius: number; speed: number; time: number; sight: number; range?: number; dps?: number; from?: BuildingKind; move?: Domain; hits?: readonly Domain[] }
+export interface UnitSpec { name: string; cost: number; hp: number; radius: number; speed: number; time: number; sight: number; range?: number; dps?: number; from?: BuildingKind; move?: Domain; hits?: readonly Domain[]; /** Siege weapons do full damage to walls. */ siege?: boolean }
 export const UNITS = {
   vehicle: { name: 'Command vehicle', cost: 0, hp: 600, radius: 1.2, speed: 4.5, time: 0, sight: 9 },
   harvester: { name: 'Hauler', cost: 900, hp: 320, radius: 0.9, speed: 2.8, time: 12, sight: 6, from: 'refinery' },
@@ -60,3 +66,6 @@ export const FACTION: Record<FactionId, { health: number; speed: number; damage:
 };
 
 export const unitMaxHealth = (kind: UnitKind, faction: FactionId): number => UNITS[kind].hp * FACTION[faction].health;
+
+export const isWall = (kind: BuildingKind): boolean => !!(BUILDINGS[kind] as BuildingSpec).wall;
+export const isGate = (kind: BuildingKind): boolean => !!(BUILDINGS[kind] as BuildingSpec).gate;

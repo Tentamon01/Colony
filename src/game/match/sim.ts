@@ -22,6 +22,7 @@ export type Order =
   | { t: 'attack'; units: number[]; target: number }
   | { t: 'stop'; units: number[] }
   | { t: 'sell'; building: number }
+  | { t: 'lock'; building: number; locked?: boolean }
   | { t: 'concede' };
 export interface PlayerOrder { player: number; order: Order }
 
@@ -35,6 +36,8 @@ export interface Unit {
 export interface Building {
   id: number; owner: number; kind: BuildingKind; x: number; z: number; hp: number; maxHp: number;
   /** Seconds of construction still to do; it does nothing until it is 0. */
+  /** A locked gate stops everyone, its own side too. */ locked?: boolean;
+  /** A gate is three tiles wide: these are the two pieces beside the middle one. */ wings?: Circle[];
   left: number; queue: { kind: UnitKind; left: number }[]; firing?: boolean; aim?: Point; facing: number;
   /** What blocks the ground (walls and gates included). */
   circle: Circle;
@@ -42,6 +45,20 @@ export interface Building {
 
 const CELL = 6;
 const LAND: readonly Domain[] = ['land'];
+
+/** Walls sit in the middle of a one-unit tile. */
+export const snapWall = (x: number, z: number): [number, number] => [Math.floor(x) + 0.5, Math.floor(z) + 0.5];
+
+/** The tiles of a wall drawn from one point to another, joined corner to corner so nothing slips between them. */
+export function wallLine(a: Point, b: Point, max = 60): Point[] {
+  const dx = b.x - a.x, dz = b.z - a.z, steps = Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(dz))));
+  const out: Point[] = [];
+  for (let i = 0; i <= steps && out.length < max; i++) {
+    const [x, z] = snapWall(a.x + (dx * i) / steps, a.z + (dz * i) / steps);
+    if (!out.length || out[out.length - 1]!.x !== x || out[out.length - 1]!.z !== z) out.push({ x, z });
+  }
+  return out;
+}
 
 export class Match {
   readonly setup: MatchSetup;
@@ -102,7 +119,6 @@ export class Match {
   private addBuilding(owner: number, kind: BuildingKind, x: number, z: number, built: boolean): Building {
     const spec: BuildingSpec = BUILDINGS[kind];
     const circle: Circle = { x, z, r: spec.radius };
-    if (spec.gate) circle.gate = this.players[owner]!.team;
     const b: Building = { id: this.nextId++, owner, kind, x, z, hp: spec.hp, maxHp: spec.hp, left: built ? 0 : spec.time, queue: [], facing: 0, circle };
     this.buildings.push(b);
     this.ground.add(circle);
@@ -112,6 +128,22 @@ export class Match {
   private removeBuilding(b: Building): void {
     this.buildings.splice(this.buildings.indexOf(b), 1);
     this.ground.remove(b.circle);
+    for (const w of b.wings ?? []) this.ground.remove(w);
+  }
+
+  /** Opens a gate to its own team's side (and allies), or shuts it to all. */
+  private setGate(b: Building, open: boolean): void {
+    const team = this.players[b.owner]!.team;
+    for (const c of [b.circle, ...(b.wings ?? [])]) { if (open) c.gate = team; else delete c.gate; }
+  }
+
+  /** The straight run of three finished pieces of `kind` that a gate can take the place of, centred on (x, z). */
+  private gateAxis(player: number, x: number, z: number, kind: string | undefined): { dx: number; dz: number; a: Building; b: Building } | null {
+    for (const [dx, dz] of [[1, 0], [0, 1], [1, 1], [1, -1]] as const) {
+      const a = this.wallAt(player, x + dx, z + dz), b = this.wallAt(player, x - dx, z - dz);
+      if (a && b && a.kind === kind && b.kind === kind) return { dx, dz, a, b };
+    }
+    return null;
   }
 
   /** Why a building cannot go here, or null when it can. */
@@ -124,10 +156,38 @@ export class Match {
     // Walls cannot be strung out from walls: build near a real building.
     const near = this.buildings.some((b) => b.owner === player && !(BUILDINGS[b.kind] as BuildingSpec).wall && Math.hypot(x - b.x, z - b.z) <= BUILD_RADIUS + BUILDINGS[b.kind].radius);
     if (!near) return 'Too far from your buildings.';
-    // A wall piece may touch another; everything else needs room.
-    if (!this.ground.isFree(x, z, spec.wall ? 0.15 : spec.radius + 0.2)) return 'Something is in the way.';
+    if (spec.wall) {
+      // Walls sit on the tile grid. A gate goes on a finished wall piece, a stone wall may go over a palisade; either takes its place.
+      [x, z] = snapWall(x, z);
+      const old = this.wallAt(player, x, z);
+      if (spec.gate && !(old && old.kind === spec.replaces && this.gateAxis(player, x, z, spec.replaces))) return `A gate goes on a straight run of three ${BUILDINGS[spec.replaces as BuildingKind].name.toLowerCase()} pieces.`;
+      if (old && old.kind === kind) return 'Already there.';
+      if (old && old.kind !== spec.replaces) return 'Something is in the way.';
+      if (old) this.ground.remove(old.circle);
+      const free = this.ground.isFree(x, z, 0.15);
+      if (old) this.ground.add(old.circle);
+      return free || (old && old.kind === spec.replaces) ? null : 'Something is in the way.';
+    }
+    if (!this.ground.isFree(x, z, spec.radius + 0.2)) return 'Something is in the way.';
     if (this.units.some((u) => Math.hypot(u.x - x, u.z - z) < spec.radius + UNITS[u.kind].radius)) return 'Units are in the way.';
     return null;
+  }
+
+  /** A finished wall piece of this player's on the tile at (x, z). */
+  private wallAt(player: number, x: number, z: number): Building | undefined {
+    return this.buildings.find((b) => b.owner === player && (BUILDINGS[b.kind] as BuildingSpec).wall && b.left <= 0 && Math.abs(b.x - x) < 0.01 && Math.abs(b.z - z) < 0.01);
+  }
+
+  /** Moves units out of a circle that has just become solid, to the nearest open spot. */
+  private shove(x: number, z: number, r: number): void {
+    for (const u of this.units) {
+      const ur = UNITS[u.kind].radius;
+      if (Math.hypot(u.x - x, u.z - z) >= r + ur) continue;
+      search: for (let ring = 1; ring <= 6; ring += 0.5) for (let k = 0; k < 12; k++) {
+        const a = (k / 12) * Math.PI * 2, nx = u.x + Math.cos(a) * ring, nz = u.z + Math.sin(a) * ring;
+        if (Math.hypot(nx - x, nz - z) >= r + ur && this.ground.isFree(nx, nz, ur, this.players[u.owner]!.team)) { u.x = nx; u.z = nz; u.path = []; u.needPath = !!u.goal; if (u.goal) this.pending.push(u.id); break search; }
+      }
+    }
   }
 
   // ---- orders ----------------------------------------------------------------------------------------------------
@@ -151,7 +211,21 @@ export class Match {
       case 'build': {
         if (this.refusal(player, order.kind, order.x, order.z) || order.kind === 'hq') return false;
         p.credits -= BUILDINGS[order.kind].cost;
-        this.addBuilding(player, order.kind, order.x, order.z, false);
+        const spec: BuildingSpec = BUILDINGS[order.kind];
+        if (spec.wall) {
+          const [x, z] = snapWall(order.x, order.z), old = this.wallAt(player, x, z);
+          const axis = spec.gate ? this.gateAxis(player, x, z, spec.replaces) : null;
+          if (old) this.removeBuilding(old);
+          if (axis) { this.removeBuilding(axis.a); this.removeBuilding(axis.b); }
+          this.shove(x, z, spec.radius);
+          const nb = this.addBuilding(player, order.kind, x, z, false);
+          if (axis) {
+            nb.facing = Math.atan2(-axis.dz, axis.dx);
+            nb.wings = [{ x: axis.a.x, z: axis.a.z, r: spec.radius }, { x: axis.b.x, z: axis.b.z, r: spec.radius }];
+            for (const w of nb.wings) { this.ground.add(w); this.shove(w.x, w.z, w.r); }
+            this.shove(x, z, spec.radius);
+          }
+        } else this.addBuilding(player, order.kind, order.x, order.z, false);
         return true;
       }
       case 'train': {
@@ -178,6 +252,14 @@ export class Match {
       case 'stop':
         for (const u of owned(order.units)) { u.goal = undefined; u.path = []; u.target = undefined; u.attackMove = false; }
         return true;
+      case 'lock': {
+        const b = this.building(order.building);
+        if (!b || b.owner !== player || !(BUILDINGS[b.kind] as BuildingSpec).gate) return false;
+        b.locked = order.locked ?? !b.locked;
+        this.setGate(b, !b.locked);
+        if (b.locked) for (const c of [b.circle, ...(b.wings ?? [])]) this.shove(c.x, c.z, c.r);
+        return true;
+      }
       case 'sell': {
         const b = this.building(order.building);
         if (!b || b.owner !== player || b.kind === 'hq' || b.left > 0) return false;
@@ -272,7 +354,12 @@ export class Match {
 
   private construction(): void {
     for (const b of this.buildings) {
-      if (b.left > 0) { b.left = Math.max(0, b.left - TICK * (this.lowPower(b.owner) ? 0.5 : 1)); continue; }
+      if (b.left > 0) {
+        b.left = Math.max(0, b.left - TICK * (this.lowPower(b.owner) ? 0.5 : 1));
+        // A gate lets its own side through only once it is finished.
+        if (b.left <= 0 && (BUILDINGS[b.kind] as BuildingSpec).gate && !b.locked) this.setGate(b, true);
+        continue;
+      }
       const next = b.queue[0];
       if (!next) continue;
       next.left -= TICK * (this.lowPower(b.owner) ? 0.5 : 1);
@@ -305,7 +392,9 @@ export class Match {
     this.hurt(t, spec.dps * FACTION[this.players[b.owner]!.faction].damage * TICK, b.owner);
   }
 
-  private hurt(t: Unit | Building, amount: number, by: number): void {
+  private hurt(t: Unit | Building, amount: number, by: number, siege = false): void {
+    // Walls turn aside most of what ordinary weapons do.
+    if ('queue' in t && !siege) amount *= (BUILDINGS[t.kind] as BuildingSpec).armour ?? 1;
     t.hp -= amount;
     if (t.hp <= 0 && !('dead' in t)) (t as { dead?: number }).dead = by;
   }
@@ -329,7 +418,7 @@ export class Match {
       const d = Math.hypot(target.x - u.x, target.z - u.z) - this.reachOf(target);
       if (d <= spec.range) {
         u.firing = true; u.aim = { x: target.x, z: target.z }; u.facing = Math.atan2(-(target.z - u.z), target.x - u.x);
-        this.hurt(target, spec.dps * FACTION[p.faction].damage * TICK, u.owner);
+        this.hurt(target, spec.dps * FACTION[p.faction].damage * TICK, u.owner, !!(spec as UnitSpec).siege);
         return;
       }
       // Out of range: close in when ordered to or when it is a chase, but not forever.
