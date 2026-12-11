@@ -10,7 +10,7 @@ import type { Entity, Handle, MeshData, Vec3 } from '@engine/index';
 import { CLIPS, frameAt } from '../art/clips';
 import type { Clip } from '../art/clips';
 import { factionBuilding, still } from '../art/buildings';
-import { wallPiece } from '../art/fences';
+import { gateSpan, WALL_DIRS, wallLink } from '../art/fences';
 import { factionHq, hqBody } from '../art/factionHq';
 import { selectionRing } from '../art/structures';
 import { grime, plating, skin as skinned } from '../art/surface';
@@ -49,7 +49,7 @@ const TRAIN_KINDS: UnitKind[] = ['trooper', 'heavy', 'harvester'];
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const el = (id: string) => document.querySelector<HTMLElement>(id)!;
 
-interface Shown { body: Entity; ring: Entity; known: boolean; building: boolean; owner: number; kind: string; x: number; z: number; since: number; last: number; round: number }
+interface Shown { /** For a wall piece: which joins its picture shows. */ shape?: string; body: Entity; ring: Entity; known: boolean; building: boolean; owner: number; kind: string; x: number; z: number; since: number; last: number; round: number }
 
 export class SkirmishScene extends Scene {
   constructor(private readonly profile: Profile, private readonly choice: SkirmishChoice) { super(); }
@@ -173,6 +173,20 @@ export class SkirmishScene extends Scene {
       if (!h) { h = r.createGeometry(selectionRing(colour, radius)); rings.set(key, h); }
       return h;
     };
+    /** Wall pictures by faction, tier and which neighbours they join; made when first needed. */
+    const wallShapes = new Map<string, Handle>();
+    const wallShape = (faction: FactionId, stone: boolean, mask: number): Handle => {
+      const key = `${faction}:${stone}:${mask}`;
+      let h = wallShapes.get(key);
+      if (!h) { h = r.createGeometry(skinned(weather(wallLink(faction, ACCENT[faction], stone, mask), 9, 0.3))); wallShapes.set(key, h); }
+      return h;
+    };
+    const gateLook = (faction: FactionId, stone: boolean): Handle => {
+      const key = `${faction}:gate:${stone}`;
+      let h = wallShapes.get(key);
+      if (!h) { h = r.createGeometry(skinned(weather(gateSpan(faction, ACCENT[faction], stone), 9, 0.3))); wallShapes.set(key, h); }
+      return h;
+    };
     const buildingLook = new Map<string, { geometry: Handle; material: typeof plated }>();
     const buildingOf = (faction: FactionId, kind: BuildingKind) => {
       const key = `${faction}:${kind}`;
@@ -183,7 +197,7 @@ export class SkirmishScene extends Scene {
           const hq = factionHq(faction, accent, 0);
           look = { geometry: r.createGeometry(merge([hqBody(hq, 5, 0.3), hq.glow])), material: hq.smooth ? grimy : plated };
         } else {
-          if (isWall(kind)) look = { geometry: r.createGeometry(skinned(weather(wallPiece(faction, accent, isGate(kind), kind === 'wall' || kind === 'gate'), 9, 0.4))), material: plated };
+          if (isWall(kind)) look = { geometry: isGate(kind) ? gateLook(faction, kind === 'gate') : wallShape(faction, kind === 'wall', 0), material: plated };
           else {
             const art = ({ turret: 'gunPost', tower: 'beamTower', flak: 'missileBattery' } as Record<string, string>)[kind] ?? kind;
             const model = factionBuilding(faction, accent, art as Parameters<typeof factionBuilding>[2], 0, true);
@@ -254,19 +268,34 @@ export class SkirmishScene extends Scene {
         if (seen(g.x, g.z)) { this.world.destroy(g.body); this.world.destroy(g.ring); ghosts.splice(i, 1); }
       }
       const live = new Set<number>();
+      // Which tiles hold a wall (a gate holds three), so each piece can join its neighbours.
+      const wallTiles = new Set<string>();
+      const tile = (o: number, x: number, z: number) => `${o}:${x.toFixed(1)}:${z.toFixed(1)}`;
+      for (const b of match.buildings) {
+        if (!isWall(b.kind)) continue;
+        wallTiles.add(tile(b.owner, b.x, b.z));
+        for (const w of b.wings ?? []) wallTiles.add(tile(b.owner, w.x, w.z));
+      }
       const each = (e: Unit | Building, building: boolean) => {
         live.add(e.id);
         const s = shown.get(e.id) ?? spawn(e, building);
         const sighted = friendly(e.owner) || seen(e.x, e.z);
         if (building && sighted) s.known = true;
         const visible = sighted;
-        setVisible(s, sighted || (building && s.known), sighted);
+        // Wall pieces get no ring of their own: they would be a chain of circles.
+        setVisible(s, sighted || (building && s.known), sighted && !(building && isWall(e.kind as BuildingKind) && selectedBuilding !== e.id));
         const body = this.world.get(s.body, Transform)!, ring = this.world.get(s.ring, Transform)!;
         const faction = match.players[e.owner]!.faction;
         if (building) {
           const b = e as Building, k = b.kind;
           const done = b.left <= 0;
           const spec = BUILDINGS[k];
+          if (isWall(k) && !isGate(k)) {
+            let mask = 0;
+            WALL_DIRS.forEach(([dx, dz], i) => { if (wallTiles.has(tile(b.owner, b.x + dx, b.z + dz))) mask |= 1 << i; });
+            const shape = `${faction}:${k}:${mask}`;
+            if (s.shape !== shape) { s.shape = shape; this.world.get(s.body, MeshRenderer)!.geometry = wallShape(faction, k === 'wall', mask); }
+          }
           body.position = [b.x, up(b.x, b.z), b.z]; body.rotation = quatYaw(isGate(b.kind) ? b.facing : 0); body.teleported = true;
           // Going up: it rises out of the ground as it is built.
           body.scale = [1, done ? 1 : Math.max(0.12, 1 - b.left / Math.max(1, spec.time)), 1];
