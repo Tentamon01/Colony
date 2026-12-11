@@ -4,16 +4,17 @@
  */
 import { Commander } from '../src/game/match/ai.ts';
 import type { FactionId } from '../src/game/match/data.ts';
+import type { MapKind } from '../src/game/match/terrain.ts';
 import { Match } from '../src/game/match/sim.ts';
 
 const FACTIONS: FactionId[] = ['amber', 'teal', 'violet'];
-const [setupArg = '1v1', minutesArg = '20', seedArg = '1'] = process.argv.slice(2);
+const [setupArg = '1v1', minutesArg = '20', seedArg = '1', kindArg = 'open'] = process.argv.slice(2);
 const sides = setupArg.split('v').map(Number);
 const players = sides.flatMap((n, team) => Array.from({ length: n }, (_, i) => ({ name: `P${team}${i}`, team, faction: FACTIONS[(team + i) % 3]!, ai: true })));
 const minutes = Number(minutesArg), seed = Number(seedArg);
 
 function run(): { m: Match; ms: number } {
-  const m = new Match({ seed, players });
+  const m = new Match({ seed, players, map: kindArg as MapKind });
   const ai = players.map((_, i) => new Commander(i, seed));
   const start = performance.now();
   while (!m.over && m.seconds < minutes * 60) m.step(ai.flatMap((c) => c.think(m)));
@@ -22,7 +23,7 @@ function run(): { m: Match; ms: number } {
 
 const a = run(), b = run();
 const m = a.m;
-console.log(`${setupArg} seed ${seed}: ${m.over ? `team ${m.winner} won` : 'time up'} at ${Math.floor(m.seconds / 60)}:${String(Math.floor(m.seconds % 60)).padStart(2, '0')} (${a.ms.toFixed(0)} ms for ${m.tick} ticks)`);
+console.log(`${kindArg} ${setupArg} seed ${seed}: ${m.over ? `team ${m.winner} won` : 'time up'} at ${Math.floor(m.seconds / 60)}:${String(Math.floor(m.seconds % 60)).padStart(2, '0')} (${a.ms.toFixed(0)} ms for ${m.tick} ticks)`);
 for (const p of m.players) {
   const mine = m.mine(p.id);
   console.log(`  ${p.name} ${p.faction.padEnd(6)} team ${p.team} ${p.alive ? 'alive' : 'out  '} credits ${Math.round(p.credits)} units ${mine.units.length} buildings ${mine.buildings.length} kills ${p.kills} lost ${p.lost}`);

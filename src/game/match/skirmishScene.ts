@@ -15,7 +15,7 @@ import { selectionRing } from '../art/structures';
 import { grime, plating, skin as skinned } from '../art/surface';
 import { smoothMeshes, unitMesh } from '../art/smoothUnits';
 import { commandTruck, oreHauler } from '../art/units';
-import { crystals, pebbles, rock, terrain } from '../art/terrain';
+import { crystals, pebbles, rock } from '../art/terrain';
 import { weather } from '../art/weather';
 import { CameraSystem } from '../cameraSystem';
 import { clearEffects, holdEffect, playEffect, shotEffect } from '../effects';
@@ -28,6 +28,7 @@ import { puppet, wear } from '../puppet';
 import type { Puppet } from '../puppet';
 import { sfx } from '../sound';
 import { Commander } from './ai';
+import { groundMesh, waterSheet } from './groundMesh';
 import { BUILDINGS, UNITS } from './data';
 import type { BuildingKind, FactionId, UnitKind } from './data';
 import type { SkirmishChoice } from './skirmishSetup';
@@ -81,11 +82,15 @@ export class SkirmishScene extends Scene {
       m.castShadow = material === lit; m.receiveShadow = false;
       return m;
     };
-    place(terrain(half, shades, 1), [0, 0, 0]);
-    place(pebbles(half, shades, 5000), [0, 0, 0]);
+    const T = match.map.terrain;
+    /** Where something stands: on the ground, or just above the water. */
+    const up = (x: number, z: number) => T.standAt(x, z);
+    place(groundMesh(T, setup.seed, shades.low, shades.high), [0, 0, 0]);
+    if (match.map.kind === 'open') place(pebbles(half, shades, 5000), [0, 0, 0]);
+    if (match.map.kind !== 'open' && match.map.kind !== 'hills') place(waterSheet(T), [0, 0, 0], r.createMaterial({ color: [0.16, 0.42, 0.55], opacity: 0.62, roughness: 0.15, metalness: 0.1 }));
     const random = makeRandom(setup.seed);
     const shapes = [0, 1, 2].map((i) => { const m = many(rock(1, setup.seed + 300 + i, shades), match.map.rocks.length); m.castShadow = m.receiveShadow = true; return m; });
-    for (const [i, s] of match.map.rocks.entries()) { const m = shapes[i % shapes.length]!; setInstance(m, m.count, [s.x, 0, s.z], quatYaw(random() * 6), [s.r, Math.min(s.r, 1.4), s.r]); }
+    for (const [i, s] of match.map.rocks.entries()) { const m = shapes[i % shapes.length]!; setInstance(m, m.count, [s.x, T.heightAt(s.x, s.z), s.z], quatYaw(random() * 6), [s.r, Math.min(s.r, 1.4), s.r]); }
     const fields = many(crystals(setup.seed), match.ore.length * 2, glow);
 
     this.world.add(this.world.create(), LightSource).desc = { kind: 'hemisphere', sky: hex(0xbfd0ff), ground: hex(0x40281c), intensity: 0.6 };
@@ -99,7 +104,7 @@ export class SkirmishScene extends Scene {
     const camera = this.addSystem(new CameraSystem(half - 4));
     const start = match.players[me]!.start;
     camera.look(start.x, start.z);
-    if (import.meta.env.DEV) Object.assign(window, { look: (x: number, z: number) => camera.look(x, z) });
+    if (import.meta.env.DEV) Object.assign(window, { look: (x: number, z: number) => camera.look(x, z), zoom: (s: number) => { camComponent.state.size = s; } });
 
     // ---- what each thing looks like -----------------------------------------------------------------------------
     const rings = new Map<string, Handle>();
@@ -142,7 +147,8 @@ export class SkirmishScene extends Scene {
 
     // ---- the picture of the match -------------------------------------------------------------------------------
     const fog = new Fog(half);
-    const paintFog = fogTiles(this.world, r, fog);
+    if (import.meta.env.DEV) Object.assign(window, { reveal: () => fog.reveal(0, 0, half * 2) });
+    const paintFog = fogTiles(this.world, r, fog, 3.4, -1.2);
     const shown = new Map<number, Shown>();
     const flashes = new MuzzleFlashes();
     const rounds: { fx: HeldEffect; from: { x: number; z: number }; to: { x: number; z: number }; t: number }[] = [];
@@ -168,9 +174,9 @@ export class SkirmishScene extends Scene {
     const spawn = (e: Unit | Building, building: boolean): Shown => {
       const faction = match.players[e.owner]!.faction;
       const look = building ? (() => { const l = buildingOf(faction, e.kind as BuildingKind); return { geometry: l.geometry, material: l.material }; })() : (() => { const l = unitOf(faction, e.kind as UnitKind); return { geometry: l.p.idle[0]!, material: l.material }; })();
-      const body = placeG(look.geometry, [e.x, 0, e.z], look.material);
+      const body = placeG(look.geometry, [e.x, up(e.x, e.z), e.z], look.material);
       const radius = building ? BUILDINGS[e.kind as BuildingKind].radius + 0.4 : Math.max(0.6, UNITS[e.kind as UnitKind].radius + 0.25);
-      const ring = placeG(ringFor(COLOURS[e.owner % COLOURS.length]!, Math.round(radius * 4) / 4), [e.x, 0.1, e.z], glow);
+      const ring = placeG(ringFor(COLOURS[e.owner % COLOURS.length]!, Math.round(radius * 4) / 4), [e.x, up(e.x, e.z) + 0.1, e.z], glow);
       const s: Shown = { body, ring, building, owner: e.owner, kind: e.kind, x: e.x, z: e.z, since: performance.now(), last: 0, round: 0 };
       shown.set(e.id, s);
       return s;
@@ -195,10 +201,10 @@ export class SkirmishScene extends Scene {
           const b = e as Building, k = b.kind;
           const done = b.left <= 0;
           const spec = BUILDINGS[k];
-          body.position = [b.x, 0, b.z]; body.rotation = quatYaw(0); body.teleported = true;
+          body.position = [b.x, up(b.x, b.z), b.z]; body.rotation = quatYaw(0); body.teleported = true;
           // Going up: it rises out of the ground as it is built.
           body.scale = [1, done ? 1 : Math.max(0.12, 1 - b.left / Math.max(1, spec.time)), 1];
-          ring.position = [b.x, 0.1, b.z]; ring.teleported = true;
+          ring.position = [b.x, up(b.x, b.z) + 0.1, b.z]; ring.teleported = true;
           const colour = selectedBuilding === b.id ? 0xffffff : COLOURS[b.owner % COLOURS.length]!;
           if (visible) setRing(s, colour, Math.round((spec.radius + (selectedBuilding === b.id ? 0.7 : 0.4)) * 4) / 4);
           if (b.aim && visible && now - s.last > 0.6) {
@@ -211,14 +217,14 @@ export class SkirmishScene extends Scene {
           const clip: Clip = moved ? (u.firing ? 'walkAttack' : 'walk') : u.firing ? 'attack' : 'idle';
           const look = unitOf(faction, u.kind);
           wear(this.world, s.body, look.p, clip, now + u.id * 0.37);
-          body.position = [u.x, 0, u.z]; body.rotation = quatYaw(u.facing); body.teleported = true;
-          ring.position = [u.x, 0.1, u.z]; ring.teleported = true;
+          body.position = [u.x, up(u.x, u.z), u.z]; body.rotation = quatYaw(u.facing); body.teleported = true;
+          ring.position = [u.x, up(u.x, u.z) + 0.1, u.z]; ring.teleported = true;
           if (visible) setRing(s, selected.has(u.id) ? 0xffffff : COLOURS[u.owner % COLOURS.length]!, selected.has(u.id) ? 0.95 : 0.6);
           if (u.aim && visible && now - s.last > 0.5) {
             s.last = now;
             const slot = SLOT[u.kind] ?? 0;
             rounds.push({ fx: holdEffect(shotEffect(faction, slot, 'gun'), 0xffffff, 1.6), from: { x: u.x, z: u.z }, to: u.aim, t: 0 });
-            if (u.kind === 'trooper' || u.kind === 'heavy') flashes.once(faction, slot, [u.x, 0, u.z], u.facing);
+            if (u.kind === 'trooper' || u.kind === 'heavy') flashes.once(faction, slot, [u.x, up(u.x, u.z), u.z], u.facing);
           }
           s.x = u.x; s.z = u.z;
         }
@@ -228,7 +234,7 @@ export class SkirmishScene extends Scene {
       for (const [id, s] of shown) {
         if (live.has(id)) continue;
         // Gone: a blast where it stood, if anyone could see.
-        if (friendly(s.owner) || seen(s.x, s.z)) playEffect(s.building ? 'boom_large' : 'boom_small', [s.x, 0.3, s.z], 0, s.building ? 2 : 0.9);
+        if (friendly(s.owner) || seen(s.x, s.z)) playEffect(s.building ? 'boom_large' : 'boom_small', [s.x, up(s.x, s.z) + 0.3, s.z], 0, s.building ? 2 : 0.9);
         this.world.destroy(s.body); this.world.destroy(s.ring); shown.delete(id); selected.delete(id);
         if (selectedBuilding === id) selectedBuilding = null;
       }
@@ -237,11 +243,11 @@ export class SkirmishScene extends Scene {
         q.t += 1 / 60 / 0.25;
         if (q.t >= 1) { q.fx.end(); rounds.splice(i, 1); continue; }
         const dx = q.to.x - q.from.x, dz = q.to.z - q.from.z;
-        q.fx.move([q.from.x + dx * q.t, 0.9, q.from.z + dz * q.t], Math.atan2(-dz, dx));
+        q.fx.move([q.from.x + dx * q.t, up(q.from.x, q.from.z) + 0.9, q.from.z + dz * q.t], Math.atan2(-dz, dx));
       }
       // Ore fields shrink as they are dug out.
       fields.count = 0;
-      for (const o of match.ore) if (o.amount > 0) setInstance(fields, fields.count, [o.x, 0, o.z], quatYaw(0), [1.4, 1.4 * (0.4 + 0.6 * Math.min(1, o.amount / 3000)), 1.4]);
+      for (const o of match.ore) if (o.amount > 0) setInstance(fields, fields.count, [o.x, T.heightAt(o.x, o.z), o.z], quatYaw(0), [1.4, 1.4 * (0.4 + 0.6 * Math.min(1, o.amount / 3000)), 1.4]);
       fields.dirty = true;
     };
 
@@ -280,9 +286,20 @@ export class SkirmishScene extends Scene {
     const fogImage = document.createElement('canvas'); fogImage.width = fog.size; fogImage.height = fog.size;
     const fctx = fogImage.getContext('2d')!;
     const toMap = (x: number, z: number) => [((x + half) / (2 * half)) * minimap.width, ((z + half) / (2 * half)) * minimap.height] as const;
+    // The lay of the land, painted once: water, fords, cliffs, high ground.
+    const landImage = document.createElement('canvas'); landImage.width = landImage.height = T.n;
+    {
+      const lctx = landImage.getContext('2d')!, img = lctx.createImageData(T.n, T.n);
+      for (let j = 0; j < T.n; j++) for (let i = 0; i < T.n; i++) {
+        const c = j * T.n + i, h = T.heightAt(i - half + 0.5, j - half + 0.5);
+        const rgb = T.wet[c] === 1 ? [30, 78, 104] : T.wet[c] === 2 ? [90, 150, 150] : T.solid[c] ? [92, 78, 70] : h > 1 ? [92, 70, 50] : [58, 42, 30];
+        img.data.set([...rgb, 255], c * 4);
+      }
+      lctx.putImageData(img, 0, 0);
+    }
     let fogShown = -1;
     const paintMinimap = () => {
-      mctx.fillStyle = '#3a2a1e'; mctx.fillRect(0, 0, minimap.width, minimap.height);
+      mctx.drawImage(landImage, 0, 0, minimap.width, minimap.height);
       mctx.fillStyle = '#e8c860';
       for (const o of match.ore) if (o.amount > 0) { const [x, y] = toMap(o.x, o.z); mctx.fillRect(x - 1, y - 1, 3, 3); }
       for (const b of match.buildings) {
@@ -321,15 +338,21 @@ export class SkirmishScene extends Scene {
     // ---- input ---------------------------------------------------------------------------------------------------
     const groundAt = (x: number, y: number) => {
       const { origin, direction } = r.screenRay(x, y);
-      const k = -origin[1] / direction[1];
-      return { x: origin[0] + direction[0] * k, z: origin[2] + direction[2] * k };
+      // Meet the ground where it really is: aim at the flat plane, then again at the height found there.
+      let h = 0, g = { x: 0, z: 0 };
+      for (let i = 0; i < 4; i++) {
+        const k = (h - origin[1]) / direction[1];
+        g = { x: origin[0] + direction[0] * k, z: origin[2] + direction[2] * k };
+        h = up(g.x, g.z);
+      }
+      return g;
     };
     /** The thing under the pointer: a unit by its picture on screen, else a building by the ground it covers. */
     const pick = (x: number, y: number): { id: number; owner: number; building: boolean } | null => {
       let best: { id: number; owner: number; building: boolean } | null = null, bd = 20;
       for (const u of match.units) {
         if (!friendly(u.owner) && !seen(u.x, u.z)) continue;
-        const at = r.project([u.x, 0.6, u.z]), d = Math.hypot(at.x - x, at.y - y);
+        const at = r.project([u.x, up(u.x, u.z) + 0.6, u.z]), d = Math.hypot(at.x - x, at.y - y);
         if (d < bd) { bd = d; best = { id: u.id, owner: u.owner, building: false }; }
       }
       if (best) return best;
@@ -360,7 +383,7 @@ export class SkirmishScene extends Scene {
         const px = Math.round(g.x * 2) / 2, pz = Math.round(g.z * 2) / 2;
         const bad = match.refusal(me, placing, px, pz);
         gm.geometry = ringFor(bad ? 0xff5050 : 0x7cf0a0, Math.round((BUILDINGS[placing].radius + 0.3) * 4) / 4);
-        const t = this.world.get(ghost, Transform)!; t.position = [px, 0.2, pz]; t.teleported = true;
+        const t = this.world.get(ghost, Transform)!; t.position = [px, up(px, pz) + 0.2, pz]; t.teleported = true;
         if (input.wasPressed('Mouse0') && p.x < canvas.clientWidth) {
           if (bad) { tell(bad); if (import.meta.env.DEV) console.log('refused', bad, px, pz, match.buildings.find((b) => b.owner === me)); } else { send({ t: 'build', kind: placing, x: px, z: pz }); if (!input.isDown('ShiftLeft')) placing = null; }
         }
@@ -379,7 +402,7 @@ export class SkirmishScene extends Scene {
             send({ t: 'move', units: [...selected], x: g.x, z: g.z, attack: true }); attackMove = false;
           } else {
             selected.clear(); selectedBuilding = null;
-            if (dragged) for (const u of mine()) { const at = r.project([u.x, 0.6, u.z]); if (at.x >= left && at.x <= left + w && at.y >= top && at.y <= top + h) selected.add(u.id); }
+            if (dragged) for (const u of mine()) { const at = r.project([u.x, up(u.x, u.z) + 0.6, u.z]); if (at.x >= left && at.x <= left + w && at.y >= top && at.y <= top + h) selected.add(u.id); }
             else { const hit = pick(p.x, p.y); if (hit && friendly(hit.owner)) { if (hit.building) { if (hit.owner === me) selectedBuilding = hit.id; } else if (hit.owner === me) selected.add(hit.id); } }
           }
           from = null; boxEl.hidden = true;

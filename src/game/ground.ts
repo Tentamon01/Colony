@@ -2,12 +2,17 @@
 export interface Circle { x: number; z: number; r: number }
 export interface Point { x: number; z: number }
 
+/** Ground that cannot be walked on (deep water, cliffs). */
+export interface Solid { isSolid(x: number, z: number): boolean }
+
 export class Ground {
-  constructor(readonly half: number, readonly obstacles: Circle[]) {}
+  constructor(readonly half: number, readonly obstacles: Circle[], readonly terrain?: Solid) {}
 
   /** Whether a circle of radius `r` fits here. */
   isFree(x: number, z: number, r: number): boolean {
     if (Math.abs(x) > this.half - r || Math.abs(z) > this.half - r) return false;
+    const t = this.terrain;
+    if (t && (t.isSolid(x, z) || t.isSolid(x + r, z) || t.isSolid(x - r, z) || t.isSolid(x, z + r) || t.isSolid(x, z - r))) return false;
     return this.obstacles.every((o) => Math.hypot(x - o.x, z - o.z) >= o.r + r);
   }
 
