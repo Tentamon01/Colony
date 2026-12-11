@@ -45,11 +45,11 @@ function broadleaf(v: number): MeshData {
 }
 
 function deadTree(v: number): MeshData {
-  const char = pick([0x1a1514, 0x241c19, 0x15110f], v), p: MeshData[] = [drum(char, 0.26, 0.1, 3.2, 0, 0, 0, 6)];
+  const char = pick([0x6a5b53, 0x5a4c45, 0x756559], v), p: MeshData[] = [drum(char, 0.26, 0.1, 3.2, 0, 0, 0, 6)];
   for (let i = 0; i < 5; i++) {
     const y = 1.2 + i * 0.4, yaw = i * 2.3 + v;
     p.push(translate(limb(char, 0.09, 1.1 - i * 0.1, 0.75 - i * 0.05, yaw, 4), 0, y, 0));
-    if (i % 2 === 0) p.push(ball(0xff6a2a, 0.07, Math.cos(yaw) * 0.8, y + 0.7, -Math.sin(yaw) * 0.8, 5, 4));
+    if (i % 2 === 0) p.push(ball(0xffa040, 0.1, Math.cos(yaw) * 0.8, y + 0.7, -Math.sin(yaw) * 0.8, 5, 4));
   }
   return merge(p);
 }
