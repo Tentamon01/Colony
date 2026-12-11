@@ -26,14 +26,14 @@ export interface PlayerOrder { player: number; order: Order }
 export interface Player extends PlayerSetup { id: number; credits: number; alive: boolean; start: Point; kills: number; lost: number }
 export interface Unit {
   id: number; owner: number; kind: UnitKind; x: number; z: number; hp: number; maxHp: number; facing: number;
-  path: Point[]; goal?: Point; needPath: boolean; attackMove: boolean; target?: number; firing?: boolean;
+  path: Point[]; goal?: Point; needPath: boolean; attackMove: boolean; target?: number; firing?: boolean; aim?: Point;
   // Haulers only.
   load: number; state: 'seek' | 'load' | 'haul' | 'unload'; timer: number; field?: number;
 }
 export interface Building {
   id: number; owner: number; kind: BuildingKind; x: number; z: number; hp: number; maxHp: number;
   /** Seconds of construction still to do; it does nothing until it is 0. */
-  left: number; queue: { kind: UnitKind; left: number }[]; firing?: boolean; facing: number;
+  left: number; queue: { kind: UnitKind; left: number }[]; firing?: boolean; aim?: Point; facing: number;
 }
 
 const CELL = 6;
@@ -257,11 +257,11 @@ export class Match {
 
   private defend(b: Building): void {
     const spec = BUILDINGS[b.kind];
-    b.firing = false;
+    b.firing = false; b.aim = undefined;
     if (b.left > 0 || !('dps' in spec) || this.lowPower(b.owner)) return;
     const t = this.nearestEnemy(b.owner, b.x, b.z, spec.range);
     if (!t) return;
-    b.firing = true; b.facing = Math.atan2(-(t.z - b.z), t.x - b.x);
+    b.firing = true; b.aim = { x: t.x, z: t.z }; b.facing = Math.atan2(-(t.z - b.z), t.x - b.x);
     this.hurt(t, spec.dps * FACTION[this.players[b.owner]!.faction].damage * TICK, b.owner);
   }
 
@@ -273,7 +273,7 @@ export class Match {
   private fight(u: Unit): void {
     const spec = UNITS[u.kind], p = this.players[u.owner]!;
     const speed = spec.speed * FACTION[p.faction].speed;
-    u.firing = false;
+    u.firing = false; u.aim = undefined;
     let target = u.target !== undefined ? this.entity(u.target) : undefined;
     if (target && !this.hostile(u.owner, target.owner)) target = undefined;
     if (u.target !== undefined && !target) { u.target = undefined; }
@@ -283,7 +283,7 @@ export class Match {
     if (armed && target) {
       const d = Math.hypot(target.x - u.x, target.z - u.z) - this.reachOf(target);
       if (d <= spec.range) {
-        u.firing = true; u.facing = Math.atan2(-(target.z - u.z), target.x - u.x);
+        u.firing = true; u.aim = { x: target.x, z: target.z }; u.facing = Math.atan2(-(target.z - u.z), target.x - u.x);
         this.hurt(target, spec.dps * FACTION[p.faction].damage * TICK, u.owner);
         return;
       }

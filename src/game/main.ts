@@ -12,9 +12,12 @@ import { clearSave, loadSave, writeSave } from './storage';
 import { initSound, openSettings } from './sound';
 import { RunScene } from './survivor/runScene';
 import { runSetup } from './survivor/setup';
+import { skirmishSetup } from './match/skirmishSetup';
+import { SkirmishScene } from './match/skirmishScene';
 
 /** Set for one reload: the player asked to go out from the base. */
 const GO = 'colony.survivor';
+const SKIRMISH = 'colony.skirmish';
 
 const el = (id: string) => document.querySelector<HTMLElement>(id)!;
 const canvas = document.querySelector<HTMLCanvasElement>('#game')!;
@@ -34,10 +37,17 @@ wearFaction(profile.faction);
 // The game always starts in the base. Survivor is entered from there; reloading the page saves the base first.
 const goingOut = sessionStorage.getItem(GO) === '1';
 sessionStorage.removeItem(GO);
+const goingToWar = sessionStorage.getItem(SKIRMISH) === '1';
+sessionStorage.removeItem(SKIRMISH);
 const setup = goingOut ? await runSetup(save, profile.faction.id) : null;
-initSound(setup ? 'combat' : 'base', profile.faction.id);
+const skirmish = goingToWar ? await skirmishSetup(profile) : null;
+initSound(setup || skirmish ? 'combat' : 'base', profile.faction.id);
 
-if (setup) {
+if (skirmish) {
+  el('#hud').hidden = false;
+  skinHud(profile.faction);
+  await engine.scenes.goto(new SkirmishScene(profile, skirmish));
+} else if (setup) {
   el('#hud').hidden = true;
   await engine.scenes.goto(new RunScene(profile, save, setup.unit, setup.difficulty, setup.stage, setup.area));
 } else {
@@ -46,6 +56,7 @@ if (setup) {
   el('#panel').hidden = false;
   el('#who').textContent = `${profile.name} · ${profile.faction.name}`;
   el('#playSurvivor').addEventListener('click', () => { sessionStorage.setItem(GO, '1'); location.reload(); });
+  el('#playSkirmish').addEventListener('click', () => { sessionStorage.setItem(SKIRMISH, '1'); location.reload(); });
   const peaceful = document.querySelector<HTMLInputElement>('#peaceful')!;
   peaceful.checked = !!save.peaceful;
   peaceful.addEventListener('change', () => { save.peaceful = peaceful.checked; writeSave(save); peaceful.blur(); });
