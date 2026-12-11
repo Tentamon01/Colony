@@ -1,15 +1,17 @@
 /** The picture of a skirmish map's ground: the terrain heights, coloured as grass-less dust, sand shores, dark cliffs and lake beds. */
 import { heightfield, hex, makeNoise, makeRandom, mixColor, smoothstep, translate } from '@engine/index';
 import type { Color, MeshData } from '@engine/index';
+import type { Biome } from './biomes';
 import { WATER_LEVEL } from './terrain';
 import type { Terrain } from './terrain';
 
 const shade = (c: number, k: number): Color => hex(c).map((v) => Math.min(1, v * k)) as Color;
 
-export function groundMesh(t: Terrain, seed: number, low: number, high: number): MeshData {
+export function groundMesh(t: Terrain, seed: number, biome: Biome): MeshData {
+  const { low, high } = biome;
   const noise = makeNoise(seed), random = makeRandom(seed + 1);
   const n = t.n, W = n + 1;
-  const sand = hex(0xc9b27a), bed = hex(0x1f4a5c), deepBed = hex(0x102c3c), cliff = shade(low, 0.38), ford = hex(0x6fa39a);
+  const sand = hex(biome.shore), bed = hex(biome.bed), deepBed = hex(biome.deepBed), cliff = shade(low, 0.38), ford = hex(biome.ford);
   const color = (gx: number, gz: number, h: number, slope: number): Color => {
     const x = gx - t.half, z = gz - t.half;
     let c = mixColor(hex(low), hex(high), smoothstep(-0.5, 0.6, noise(x * 0.11, z * 0.11)));

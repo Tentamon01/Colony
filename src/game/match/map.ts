@@ -21,9 +21,18 @@ function nearestDry(t: Terrain, p: Point, clear: number): Point {
   return p;
 }
 
-export function skirmishMap(seed: number, players: number, kind: MapKind = 'open'): SkirmishMap {
+export type MapSize = 'compact' | 'standard' | 'large' | 'vast';
+export const MAP_SIZES: { id: MapSize; name: string; half: number }[] = [
+  { id: 'compact', name: 'Compact', half: 70 }, { id: 'standard', name: 'Standard', half: 100 },
+  { id: 'large', name: 'Large', half: 140 }, { id: 'vast', name: 'Vast', half: 190 },
+];
+/** Half the width: the size asked for, but never so small that the starts crowd. */
+export const halfFor = (players: number, size?: MapSize): number =>
+  size ? Math.max(MAP_SIZES.find((s) => s.id === size)!.half, 52 + players * 11) : players <= 2 ? 80 : players <= 4 ? 110 : 140;
+
+export function skirmishMap(seed: number, players: number, kind: MapKind = 'open', size?: MapSize): SkirmishMap {
   const random = rng(seed * 7919 + players);
-  const half = players <= 2 ? 80 : players <= 4 ? 110 : 140;
+  const half = halfFor(players, size);
   const ring = half - 28;
   const terrain = buildTerrain(kind, seed, half, players);
   const starts: Point[] = [];
@@ -46,11 +55,14 @@ export function skirmishMap(seed: number, players: number, kind: MapKind = 'open
   }
   const keep = [...starts.map((p) => ({ ...p, r: 14 })), ...ore.map((o) => ({ x: o.x, z: o.z, r: 5 }))];
   const rocks: Circle[] = [];
-  const count = Math.round(half * 1.3);
+  let land = 0; for (let c = 0; c < terrain.n * terrain.n; c++) if (!terrain.wet[c] && !terrain.solid[c]) land++;
+  const count = Math.round(half * 1.3 * Math.max(0.3, land / (terrain.n * terrain.n)));
   for (let tries = 0; rocks.length < count && tries < count * 8; tries++) {
     const r = 1 + random() * 1.6;
     const x = round((random() * 2 - 1) * (half - 3)), z = round((random() * 2 - 1) * (half - 3));
-    if (terrain.isSolid(x, z) || terrain.isSolid(x + r, z) || terrain.isSolid(x - r, z) || terrain.isSolid(x, z + r) || terrain.isSolid(x, z - r)) continue;
+    // Rocks only where there is room all round, so they never choke a causeway, ford or canyon.
+    const room = r + 3.2;
+    if ([[0, 0], [room, 0], [-room, 0], [0, room], [0, -room], [room, room], [-room, -room], [room, -room], [-room, room]].some(([dx, dz]) => terrain.isSolid(x + dx!, z + dz!) || terrain.wetAt(x + dx!, z + dz!) !== 0)) continue;
     if (keep.some((k) => Math.hypot(x - k.x, z - k.z) < k.r + r)) continue;
     rocks.push({ x, z, r: round(r) });
   }

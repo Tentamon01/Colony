@@ -4,17 +4,18 @@
  */
 import { Commander } from '../src/game/match/ai.ts';
 import type { FactionId } from '../src/game/match/data.ts';
+import type { MapSize } from '../src/game/match/map.ts';
 import type { MapKind } from '../src/game/match/terrain.ts';
 import { Match } from '../src/game/match/sim.ts';
 
 const FACTIONS: FactionId[] = ['amber', 'teal', 'violet'];
-const [setupArg = '1v1', minutesArg = '20', seedArg = '1', kindArg = 'open'] = process.argv.slice(2);
+const [setupArg = '1v1', minutesArg = '20', seedArg = '1', kindArg = 'open', sizeArg = ''] = process.argv.slice(2);
 const sides = setupArg.split('v').map(Number);
 const players = sides.flatMap((n, team) => Array.from({ length: n }, (_, i) => ({ name: `P${team}${i}`, team, faction: FACTIONS[(team + i) % 3]!, ai: true })));
 const minutes = Number(minutesArg), seed = Number(seedArg);
 
 function run(): { m: Match; ms: number } {
-  const m = new Match({ seed, players, map: kindArg as MapKind });
+  const m = new Match({ seed, players, map: kindArg as MapKind, size: (sizeArg || undefined) as MapSize | undefined });
   const ai = players.map((_, i) => new Commander(i, seed));
   const start = performance.now();
   while (!m.over && m.seconds < minutes * 60) m.step(ai.flatMap((c) => c.think(m)));

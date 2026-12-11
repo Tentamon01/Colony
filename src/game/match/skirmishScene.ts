@@ -28,6 +28,7 @@ import { puppet, wear } from '../puppet';
 import type { Puppet } from '../puppet';
 import { sfx } from '../sound';
 import { Commander } from './ai';
+import { biomeOf } from './biomes';
 import { groundMesh, waterSheet } from './groundMesh';
 import { BUILDINGS, UNITS } from './data';
 import type { BuildingKind, FactionId, UnitKind } from './data';
@@ -60,7 +61,9 @@ export class SkirmishScene extends Scene {
     // Dev only: the match, and a way to run it ahead without waiting for frames.
     if (import.meta.env.DEV) Object.assign(window, { match, advance: (ticks: number) => { for (let i = 0; i < ticks; i++) match.step(commanders.flatMap((c) => (c ? c.think(match) : []))); } });
     const me = 0, myTeam = setup.players[0]!.team, half = match.map.half;
-    const shades = { seed: setup.seed, low: 0x7d5a3e, high: 0xa98457 };
+    const biome = biomeOf(setup.biome);
+    const shades = { seed: setup.seed, low: biome.low, high: biome.high };
+    const rockShades = { seed: setup.seed, low: biome.rockLow, high: biome.rockHigh };
 
     // ---- the ground ----------------------------------------------------------------------------------------------
     const lit = r.createMaterial({ vertexColors: true, flatShading: true });
@@ -85,11 +88,11 @@ export class SkirmishScene extends Scene {
     const T = match.map.terrain;
     /** Where something stands: on the ground, or just above the water. */
     const up = (x: number, z: number) => T.standAt(x, z);
-    place(groundMesh(T, setup.seed, shades.low, shades.high), [0, 0, 0]);
+    place(groundMesh(T, setup.seed, biome), [0, 0, 0]);
     if (match.map.kind === 'open') place(pebbles(half, shades, 5000), [0, 0, 0]);
-    if (match.map.kind !== 'open' && match.map.kind !== 'hills') place(waterSheet(T), [0, 0, 0], r.createMaterial({ color: [0.16, 0.42, 0.55], opacity: 0.62, roughness: 0.15, metalness: 0.1 }));
+    if (match.map.kind !== 'open' && match.map.kind !== 'hills') place(waterSheet(T), [0, 0, 0], r.createMaterial({ color: biome.water, opacity: biome.opacity, roughness: 0.15, metalness: 0.1, unlit: biome.glows }));
     const random = makeRandom(setup.seed);
-    const shapes = [0, 1, 2].map((i) => { const m = many(rock(1, setup.seed + 300 + i, shades), match.map.rocks.length); m.castShadow = m.receiveShadow = true; return m; });
+    const shapes = [0, 1, 2].map((i) => { const m = many(rock(1, setup.seed + 300 + i, rockShades), match.map.rocks.length); m.castShadow = m.receiveShadow = true; return m; });
     for (const [i, s] of match.map.rocks.entries()) { const m = shapes[i % shapes.length]!; setInstance(m, m.count, [s.x, T.heightAt(s.x, s.z), s.z], quatYaw(random() * 6), [s.r, Math.min(s.r, 1.4), s.r]); }
     const fields = many(crystals(setup.seed), match.ore.length * 2, glow);
 

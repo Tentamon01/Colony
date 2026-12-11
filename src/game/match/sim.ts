@@ -7,11 +7,12 @@ import type { Point } from '../ground.ts';
 import { BUILDINGS, BUILD_RADIUS, FACTION, LOAD_TIME, ORE_LOAD, SALE_SHARE, START_CREDITS, TICK, TICKS_PER_SECOND, UNITS, UNLOAD_TIME, unitMaxHealth } from './data.ts';
 import type { BuildingKind, FactionId, UnitKind } from './data.ts';
 import { skirmishMap } from './map.ts';
-import type { OreField, SkirmishMap } from './map.ts';
+import type { MapSize, OreField, SkirmishMap } from './map.ts';
+import type { BiomeId } from './biomes.ts';
 import type { MapKind } from './terrain.ts';
 
 export interface PlayerSetup { name: string; team: number; faction: FactionId; ai?: boolean }
-export interface MatchSetup { seed: number; players: PlayerSetup[]; credits?: number; map?: MapKind }
+export interface MatchSetup { seed: number; players: PlayerSetup[]; credits?: number; map?: MapKind; size?: MapSize; biome?: BiomeId }
 
 export type Order =
   | { t: 'deploy'; unit: number }
@@ -57,7 +58,7 @@ export class Match {
 
   constructor(setup: MatchSetup) {
     this.setup = setup;
-    this.map = skirmishMap(setup.seed, setup.players.length, setup.map);
+    this.map = skirmishMap(setup.seed, setup.players.length, setup.map, setup.size);
     this.ore = this.map.ore.map((o) => ({ ...o }));
     this.ground = new Ground(this.map.half, [...this.map.rocks], this.map.terrain);
     this.players = setup.players.map((p, id) => ({ ...p, id, credits: setup.credits ?? START_CREDITS, alive: true, start: this.map.starts[id]!, kills: 0, lost: 0 }));

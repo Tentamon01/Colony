@@ -35,12 +35,20 @@ export class Ground {
     if (!free(goal)) return [];
     const cost = new Map<number, number>([[start, 0]]), parent = new Map<number, number>();
     const left = (i: number) => Math.hypot((i % n) - (goal % n), Math.floor(i / n) - Math.floor(goal / n));
-    const open = new Set<number>([start]);
-    while (open.size) {
-      let at = -1, best = Infinity;
-      for (const i of open) { const f = cost.get(i)! + left(i); if (f < best) { best = f; at = i; } }
+    // Open cells in a binary heap ordered by cost so far plus distance left; stale entries are skipped.
+    const heap: [number, number][] = [[left(start), start]];
+    const push = (f: number, i: number) => { heap.push([f, i]); for (let k = heap.length - 1; k > 0;) { const p = (k - 1) >> 1; if (heap[p]![0] <= heap[k]![0]) break; [heap[p], heap[k]] = [heap[k]!, heap[p]!]; k = p; } };
+    const pop = (): [number, number] => {
+      const top = heap[0]!, last = heap.pop()!;
+      if (heap.length) { heap[0] = last; for (let k = 0;;) { let m = k; const a = 2 * k + 1, b = a + 1; if (a < heap.length && heap[a]![0] < heap[m]![0]) m = a; if (b < heap.length && heap[b]![0] < heap[m]![0]) m = b; if (m === k) break; [heap[m], heap[k]] = [heap[k]!, heap[m]!]; k = m; } }
+      return top;
+    };
+    const done = new Set<number>();
+    while (heap.length) {
+      const [, at] = pop();
       if (at === goal) break;
-      open.delete(at);
+      if (done.has(at)) continue;
+      done.add(at);
       for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
         const x = (at % n) + dx, z = Math.floor(at / n) + dz;
         if ((!dx && !dz) || x < 0 || z < 0 || x >= n || z >= n) continue;
@@ -48,7 +56,7 @@ export class Ground {
         // No cutting corners.
         if (!free(next) || (dx && dz && (!free(at + dx) || !free(at + dz * n)))) continue;
         const c = cost.get(at)! + Math.hypot(dx, dz);
-        if (c < (cost.get(next) ?? Infinity)) { cost.set(next, c); parent.set(next, at); open.add(next); }
+        if (c < (cost.get(next) ?? Infinity)) { cost.set(next, c); parent.set(next, at); push(c + left(next), next); }
       }
     }
     if (!parent.has(goal)) return [];

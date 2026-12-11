@@ -6,7 +6,7 @@
 import type { Point } from '../ground.ts';
 import { rng } from './rng.ts';
 
-export type MapKind = 'open' | 'moat' | 'lakes' | 'plateaus' | 'spokes' | 'hills';
+export type MapKind = 'open' | 'moat' | 'lakes' | 'plateaus' | 'spokes' | 'hills' | 'islands' | 'canyons';
 export const MAP_KINDS: { id: MapKind; name: string; about: string }[] = [
   { id: 'open', name: 'Open Ground', about: 'Flat and rocky: fight where you like.' },
   { id: 'moat', name: 'Ringwater', about: 'A river rings the middle, crossed only at fords between the starts.' },
@@ -14,6 +14,8 @@ export const MAP_KINDS: { id: MapKind; name: string; about: string }[] = [
   { id: 'plateaus', name: 'Highsteps', about: 'Every start on a plateau with one ramp down. Cliffs everywhere else.' },
   { id: 'spokes', name: 'Forked Waters', about: 'Rivers run from a central lake between the starts, with fords on the way.' },
   { id: 'hills', name: 'Rolling Rise', about: 'Open land of hills and hollows.' },
+  { id: 'islands', name: 'Far Shores', about: 'Each start on its own island, joined to the centre by a shallow causeway.' },
+  { id: 'canyons', name: 'Canyon Web', about: 'Sheer mesas leave only narrow canyons: lanes to every start, joined by a ring road.' },
 ];
 
 export const WATER_LEVEL = -0.3;
@@ -98,6 +100,15 @@ export function buildTerrain(kind: MapKind, seed: number, half: number, players:
     } else if (kind === 'plateaus') {
       if (r > 0.5 * half && axis < 0.62 * (r * s / 2) + 4) lvl = 1;
       if (lvl && r < 0.64 * half && axis < 4.5) { ramped = 1; }
+    } else if (kind === 'islands') {
+      const phi = r > 0 ? axis / r : 0, along = r * Math.cos(phi), across = r * Math.sin(phi);
+      const rough = noiseA(x * 0.1, z * 0.1) * 3, ring = startRing(half);
+      const land = Math.hypot(along - ring, across) < 0.26 * half + rough || r < 0.24 * half + rough;
+      wet = land ? 0 : axis < 3.2 && r > 0.2 * half && r < ring ? 2 : 1;
+    } else if (kind === 'canyons') {
+      const phi = r > 0 ? axis / r : 0, along = r * Math.cos(phi), across = r * Math.sin(phi);
+      const open = axis < 4.5 || r < 0.2 * half || Math.abs(r - 0.52 * half) < 3.5 || Math.hypot(along - startRing(half), across) < 0.2 * half;
+      lvl = open ? 0 : 1;
     } else if (kind === 'spokes') {
       const bend = noiseA(x * 0.09, z * 0.09) * 1.6;
       if (r < 0.13 * half + bend) wet = 1;
@@ -114,6 +125,7 @@ export function buildTerrain(kind: MapKind, seed: number, half: number, players:
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
     const c = j * n + i;
     if (t.wet[c] === 1) t.solid[c] = 1;
+    if (kind === 'canyons' && level[c]) t.solid[c] = 1;
     for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
       const a = i + dx, b = j + dz;
       if (a < 0 || b < 0 || a >= n || b >= n) continue;

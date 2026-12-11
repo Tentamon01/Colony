@@ -4,6 +4,10 @@ import type { Profile } from '../profile';
 import type { Skill } from './ai';
 import type { FactionId } from './data';
 import type { MatchSetup } from './sim';
+import { BIOMES } from './biomes';
+import type { BiomeId } from './biomes';
+import { MAP_SIZES } from './map';
+import type { MapSize } from './map';
 import { MAP_KINDS } from './terrain';
 import type { MapKind } from './terrain';
 
@@ -32,6 +36,8 @@ export function skirmishSetup(profile: Profile): Promise<SkirmishChoice> {
   return (async () => {
     const shape = await choose('Skirmish: choose a match', SETUPS.map((s): [string, string] => [`${s.replace(/v/g, ' v ')}  (${s.split('v').reduce((n, x) => n + Number(x), 0)} players)`, s]));
     const map = await choose<MapKind>('Choose a map', MAP_KINDS.map((k): [string, MapKind] => [`${k.name} - ${k.about}`, k.id]));
+    const biome = await choose<BiomeId>('Choose the land', BIOMES.map((b): [string, BiomeId] => [`${b.name} - ${b.about}`, b.id]));
+    const size = await choose<MapSize>('Choose the size', MAP_SIZES.map((s): [string, MapSize] => [`${s.name} (${s.half * 2} x ${s.half * 2})`, s.id]));
     const skill = await choose<Skill>('Computer commanders', [['Easy', 'easy'], ['Normal', 'normal'], ['Hard', 'hard']]);
     menu.hidden = true;
     const seed = (Date.now() % 100000) + 1;
@@ -42,6 +48,6 @@ export function skirmishSetup(profile: Profile): Promise<SkirmishChoice> {
         faction: id === 0 ? profile.faction.id as FactionId : FACTION_IDS[(seed + id) % 3]!,
         ai: id !== 0,
       }));
-    return { setup: { seed, players, map }, skill };
+    return { setup: { seed, players, map, biome, size }, skill };
   })();
 }
