@@ -49,7 +49,7 @@ const TRAIN_KINDS: UnitKind[] = ['trooper', 'heavy', 'harvester'];
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const el = (id: string) => document.querySelector<HTMLElement>(id)!;
 
-interface Shown { /** For a wall piece: which joins its picture shows. */ shape?: string; body: Entity; ring: Entity; known: boolean; building: boolean; owner: number; kind: string; x: number; z: number; since: number; last: number; round: number }
+interface Shown { /** When it last moved or fired, so a pose does not flip back every frame it stands still for a tick (pushed by another unit, say). */ movedAt?: number; firedAt?: number; /** For a wall piece: which joins its picture shows. */ shape?: string; body: Entity; ring: Entity; known: boolean; building: boolean; owner: number; kind: string; x: number; z: number; since: number; last: number; round: number }
 
 export class SkirmishScene extends Scene {
   constructor(private readonly profile: Profile, private readonly choice: SkirmishChoice) { super(); }
@@ -308,8 +308,11 @@ export class SkirmishScene extends Scene {
           }
         } else {
           const u = e as Unit;
-          const moved = Math.hypot(u.x - s.x, u.z - s.z) > 0.002;
-          const clip: Clip = moved ? (u.firing ? 'walkAttack' : 'walk') : u.firing ? 'attack' : 'idle';
+          if (Math.hypot(u.x - s.x, u.z - s.z) > 0.002) s.movedAt = now;
+          if (u.firing) s.firedAt = now;
+          // A unit held up by another still walks on the spot for a moment before it settles; no flicker between poses.
+          const moved = s.movedAt !== undefined && now - s.movedAt < 0.4, firing = s.firedAt !== undefined && now - s.firedAt < 0.3;
+          const clip: Clip = moved ? (firing ? 'walkAttack' : 'walk') : firing ? 'attack' : 'idle';
           const look = unitOf(faction, u.kind);
           wear(this.world, s.body, look.p, clip, now + u.id * 0.37);
           body.position = [u.x, up(u.x, u.z), u.z]; body.rotation = quatYaw(u.facing); body.teleported = true;
