@@ -16,17 +16,34 @@ export const ORE_PER_FIELD = 3000;
 export const LOAD_TIME = 3;
 export const UNLOAD_TIME = 1.5;
 
-export interface BuildingSpec { name: string; cost: number; hp: number; radius: number; power: number; time: number; sight: number; range?: number; dps?: number }
+/** Where a thing moves, and so what can reach it: land, sea (deep water) or air. */
+export type Domain = 'land' | 'sea' | 'air';
+
+export interface BuildingSpec {
+  name: string; cost: number; hp: number; radius: number; power: number; time: number; sight: number; range?: number; dps?: number;
+  /** What its weapon can hit; land only when left out. */
+  hits?: readonly Domain[];
+  /** A wall piece: blocks the way, is never picked as a target on its own, and is drawn line by line. */
+  wall?: boolean;
+  /** Your own side walks through a gate; everyone else is stopped. */
+  gate?: boolean;
+  /** A finished building of this kind must stand first. */
+  needs?: string;
+}
 export const BUILDINGS = {
   hq: { name: 'Headquarters', cost: 0, hp: 2000, radius: 2.6, power: 50, time: 0, sight: 13 },
   power: { name: 'Power plant', cost: 600, hp: 600, radius: 1.5, power: 100, time: 8, sight: 7 },
   refinery: { name: 'Refinery', cost: 1400, hp: 900, radius: 2, power: -30, time: 12, sight: 7 },
   barracks: { name: 'Barracks', cost: 800, hp: 800, radius: 1.5, power: -10, time: 10, sight: 7 },
   turret: { name: 'Gun post', cost: 500, hp: 500, radius: 1, power: -15, time: 6, sight: 9, range: 6, dps: 16 },
+  tower: { name: 'Guard tower', cost: 400, hp: 450, radius: 0.8, power: -20, time: 9, sight: 15, range: 11, dps: 26, needs: 'barracks' },
+  flak: { name: 'Flak tower', cost: 450, hp: 450, radius: 0.9, power: -25, time: 9, sight: 11, range: 9, dps: 30, hits: ['air'], needs: 'barracks' },
+  fence: { name: 'Fence', cost: 25, hp: 250, radius: 0.5, power: 0, time: 1.5, sight: 3, wall: true },
+  gate: { name: 'Gate', cost: 75, hp: 400, radius: 0.7, power: 0, time: 3, sight: 3, wall: true, gate: true, needs: 'fence' },
 } as const satisfies Record<string, BuildingSpec>;
 export type BuildingKind = keyof typeof BUILDINGS;
 
-export interface UnitSpec { name: string; cost: number; hp: number; radius: number; speed: number; time: number; sight: number; range?: number; dps?: number; from?: BuildingKind }
+export interface UnitSpec { name: string; cost: number; hp: number; radius: number; speed: number; time: number; sight: number; range?: number; dps?: number; from?: BuildingKind; move?: Domain; hits?: readonly Domain[] }
 export const UNITS = {
   vehicle: { name: 'Command vehicle', cost: 0, hp: 600, radius: 1.2, speed: 4.5, time: 0, sight: 9 },
   harvester: { name: 'Hauler', cost: 900, hp: 320, radius: 0.9, speed: 2.8, time: 12, sight: 6, from: 'refinery' },

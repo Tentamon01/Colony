@@ -10,6 +10,7 @@ import type { Entity, Handle, MeshData, Vec3 } from '@engine/index';
 import { CLIPS, frameAt } from '../art/clips';
 import type { Clip } from '../art/clips';
 import { factionBuilding, still } from '../art/buildings';
+import { fencePiece } from '../art/fences';
 import { factionHq, hqBody } from '../art/factionHq';
 import { selectionRing } from '../art/structures';
 import { grime, plating, skin as skinned } from '../art/surface';
@@ -30,6 +31,7 @@ import { biomeOf } from './biomes';
 import { Vision } from './vision';
 import { groundMesh, waterSheet } from './groundMesh';
 import { BUILDINGS, UNITS } from './data';
+import type { BuildingSpec } from './data';
 import type { BuildingKind, FactionId, UnitKind } from './data';
 import type { SkirmishChoice } from './skirmishSetup';
 import { Match } from './sim';
@@ -41,7 +43,7 @@ const ACCENT: Record<FactionId, number> = { amber: 0xe09a2c, teal: 0x2fb5a6, vio
 const COLOURS = [0x4aa3ff, 0xff5252, 0x5ee07a, 0xffd24a, 0xe070ff, 0xff9a3c, 0x40e0d0, 0xf0f0f0];
 const SLOT: Partial<Record<UnitKind, number>> = { trooper: 0, heavy: 3 };
 const BUILD_KINDS: BuildingKind[] = ['power', 'refinery', 'barracks'];
-const DEFEND_KINDS: BuildingKind[] = ['turret'];
+const DEFEND_KINDS: BuildingKind[] = ['turret', 'tower', 'flak', 'fence', 'gate'];
 const TRAIN_KINDS: UnitKind[] = ['trooper', 'heavy', 'harvester'];
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const el = (id: string) => document.querySelector<HTMLElement>(id)!;
@@ -180,8 +182,12 @@ export class SkirmishScene extends Scene {
           const hq = factionHq(faction, accent, 0);
           look = { geometry: r.createGeometry(merge([hqBody(hq, 5, 0.3), hq.glow])), material: hq.smooth ? grimy : plated };
         } else {
-          const model = factionBuilding(faction, accent, kind === 'turret' ? 'gunPost' : kind, 0, true);
-          look = { geometry: r.createGeometry(skinned(weather(still(model), 4 + BUILD_KINDS.indexOf(kind), 0.45))), material: plated };
+          if ((BUILDINGS[kind] as BuildingSpec).wall) look = { geometry: r.createGeometry(skinned(weather(fencePiece(faction, accent, !!(BUILDINGS[kind] as BuildingSpec).gate), 9, 0.4))), material: plated };
+          else {
+            const art = ({ turret: 'gunPost', tower: 'beamTower', flak: 'missileBattery' } as Record<string, string>)[kind] ?? kind;
+            const model = factionBuilding(faction, accent, art as Parameters<typeof factionBuilding>[2], 0, true);
+            look = { geometry: r.createGeometry(skinned(weather(still(model), 4 + [...BUILD_KINDS, ...DEFEND_KINDS].indexOf(kind), 0.45))), material: plated };
+          }
         }
         buildingLook.set(key, look);
       }
@@ -211,6 +217,14 @@ export class SkirmishScene extends Scene {
     const selected = new Set<number>();
     let selectedBuilding: number | null = null;
     let placing: BuildingKind | null = null;
+    /** Where a fence line was started: a wall is drawn by dragging. */
+    let lineFrom: { x: number; z: number } | null = null;
+    const lineOk = many(selectionRing(0x7cf0a0, 0.55), 48, glow), lineBad = many(selectionRing(0xff5050, 0.55), 48, glow);
+    /** Fence posts spaced a unit apart from `a` to `b`, at most 40. */
+    const linePieces = (a: { x: number; z: number }, b: { x: number; z: number }) => {
+      const dx = b.x - a.x, dz = b.z - a.z, len = Math.hypot(dx, dz), n = Math.min(40, Math.floor(len / 1) + 1);
+      return Array.from({ length: n }, (_, i) => ({ x: Math.round((a.x + (len ? (dx / len) * i : 0)) * 100) / 100, z: Math.round((a.z + (len ? (dz / len) * i : 0)) * 100) / 100 }));
+    };
     let attackMove = false;
     const pending: PlayerOrder[] = [];
     const send = (order: Order) => pending.push({ player: me, order });
@@ -342,7 +356,7 @@ export class SkirmishScene extends Scene {
     for (const kind of [...BUILD_KINDS, ...DEFEND_KINDS]) makeCard(DEFEND_KINDS.includes(kind) ? defendTab : buildTab, kind, BUILDINGS[kind].name, BUILDINGS[kind].cost, () => {
       if (match.players[me]!.credits < BUILDINGS[kind].cost) { tell('Not enough credits.'); return; }
       if (!match.buildings.some((b) => b.owner === me)) { tell('Deploy your command vehicle first.'); return; }
-      placing = kind; selected.clear(); selectedBuilding = null; tell(`Place the ${BUILDINGS[kind].name}: click the ground, Esc cancels.`);
+      placing = kind; selected.clear(); selectedBuilding = null; tell(kind === 'fence' ? 'Drag to draw a fence line, Esc cancels.' : `Place the ${BUILDINGS[kind].name}: click the ground, Esc cancels.`);
     });
     for (const kind of TRAIN_KINDS) makeCard(trainTab, kind, UNITS[kind].name, UNITS[kind].cost, () => {
       const from = (UNITS[kind] as { from?: BuildingKind }).from;
@@ -440,7 +454,7 @@ export class SkirmishScene extends Scene {
 
     const inputs = () => {
       const p = input.pointer;
-      if (input.wasPressed('Escape')) { placing = null; attackMove = false; selected.clear(); selectedBuilding = null; }
+      if (input.wasPressed('Escape')) { placing = null; lineFrom = null; attackMove = false; selected.clear(); selectedBuilding = null; }
       if (input.wasPressed('KeyQ')) { attackMove = true; tell('Attack-move: click where to go.'); }
       if (input.wasPressed('KeyX')) send({ t: 'stop', units: [...selected] });
       if (input.wasPressed('KeyE')) { const v = match.mine(me).units.find((u) => u.kind === 'vehicle'); if (v) send({ t: 'deploy', unit: v.id }); }
@@ -449,9 +463,26 @@ export class SkirmishScene extends Scene {
       if (wheel) { const s = camComponent.state; s.size = Math.max(14, Math.min(48, (s.size ?? 24) + wheel * 3)); }
       const gm = this.world.get(ghost, MeshRenderer)!;
       gm.visible = !!placing;
+      lineOk.count = lineBad.count = 0; lineOk.dirty = lineBad.dirty = true;
       if (placing) {
         const g = groundAt(p.x, p.y);
         const px = Math.round(g.x * 2) / 2, pz = Math.round(g.z * 2) / 2;
+        if (placing === 'fence') {
+          // Press where the wall starts, drag to where it ends, let go.
+          if (input.wasPressed('Mouse0') && p.x < canvas.clientWidth) lineFrom = { x: px, z: pz };
+          const pieces = linePieces(lineFrom ?? { x: px, z: pz }, { x: px, z: pz });
+          for (const piece of pieces) { const bad = match.refusal(me, 'fence', piece.x, piece.z); const set = bad ? lineBad : lineOk; setInstance(set, set.count, [piece.x, up(piece.x, piece.z) + 0.12, piece.z]); }
+          gm.visible = false;
+          if (lineFrom && input.wasReleased('Mouse0')) {
+            let sent = 0;
+            for (const piece of pieces) if (!match.refusal(me, 'fence', piece.x, piece.z)) { send({ t: 'build', kind: 'fence', x: piece.x, z: piece.z }); sent++; }
+            if (!sent) tell('No room for a fence there.'); else tell(`${sent} fence posts ordered.`);
+            lineFrom = null;
+            if (!input.isDown('ShiftLeft')) placing = null;
+          }
+          from = null; boxEl.hidden = true;
+          return;
+        }
         const bad = match.refusal(me, placing, px, pz);
         gm.geometry = ringFor(bad ? 0xff5050 : 0x7cf0a0, Math.round((BUILDINGS[placing].radius + 0.3) * 4) / 4);
         const t = this.world.get(ghost, Transform)!; t.position = [px, up(px, pz) + 0.2, pz]; t.teleported = true;

@@ -16,6 +16,7 @@ const SKILL = { easy: { wave: 14, every: 40 }, normal: { wave: 10, every: 20 }, 
 export class Commander {
   private readonly random: Random;
   private attacked = 0;
+  private walled = false;
 
   constructor(readonly player: number, seed: number, private readonly skill: Skill = 'normal') {
     this.random = rng(seed * 31 + player * 977);
@@ -39,7 +40,8 @@ export class Commander {
 
     const count = (kind: BuildingKind) => buildings.filter((b) => b.kind === kind).length;
     const done = (kind: BuildingKind) => buildings.filter((b) => b.kind === kind && b.left <= 0);
-    const building = buildings.some((b) => b.left > 0 && b.kind !== 'turret');
+    const DEFENCES: BuildingKind[] = ['turret', 'tower', 'flak', 'fence', 'gate'];
+    const building = buildings.some((b) => b.left > 0 && !DEFENCES.includes(b.kind));
     const power = m.power(this.player);
     const haulers = units.filter((u) => u.kind === 'harvester').length + buildings.reduce((n, b) => n + b.queue.filter((q) => q.kind === 'harvester').length, 0);
 
@@ -51,10 +53,31 @@ export class Commander {
       else if (!count('barracks')) want = 'barracks';
       else if (count('refinery') < 2 && units.length > 4) want = 'refinery';
       else if (count('turret') < 2 + Math.floor(m.seconds / 240)) want = 'turret';
+      else if (count('tower') < Math.floor(m.seconds / 300) && done('barracks').length) want = 'tower';
       else if (count('barracks') < 2 && me.credits > 1800) want = 'barracks';
       if (want && afford(BUILDINGS[want].cost)) {
         const spot = this.place(m, want, hq.x, hq.z);
         if (spot) order({ t: 'build', kind: want, x: spot.x, z: spot.z });
+      }
+    }
+
+    // A short wall across the way the enemy comes, with a gate for its own troops, once there is time to spare.
+    if (m.seconds > 240 && credits > 600 && !this.walled) {
+      const foe = this.nearestFoe(m, hq);
+      if (foe) {
+        const a = Math.atan2(foe.z - hq.z, foe.x - hq.x), cx = hq.x + Math.cos(a) * 9, cz = hq.z + Math.sin(a) * 9;
+        const px = -Math.sin(a), pz = Math.cos(a);
+        const offsets = [0, 1.2, -1.2, 2.2, -2.2, 3.2, -3.2, 4.2, -4.2];
+        let placed = 0;
+        for (const off of offsets) {
+          const kind: BuildingKind = off === 0 ? 'gate' : 'fence';
+          const x = Math.round((cx + px * off) * 20) / 20, z = Math.round((cz + pz * off) * 20) / 20;
+          if (m.buildings.some((b) => b.owner === this.player && Math.hypot(b.x - x, b.z - z) < 0.3)) continue;
+          if (m.refusal(this.player, kind, x, z) || !afford(BUILDINGS[kind].cost)) continue;
+          order({ t: 'build', kind, x, z });
+          if (++placed >= 4) break;
+        }
+        if (!placed) this.walled = true;
       }
     }
 
