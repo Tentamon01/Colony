@@ -231,6 +231,7 @@ export class SkirmishScene extends Scene {
     const ghosts: Shown[] = [];
     const shown = new Map<number, Shown>();
     if (import.meta.env.DEV) Object.assign(window, { dbg: () => [...shown.entries()].map(([id, s]) => ({ id, kind: s.kind, body: this.world.get(s.body, MeshRenderer)!.visible, pos: this.world.get(s.body, Transform)!.position })) });
+    const bars: HTMLDivElement[] = [];
     const flashes = new MuzzleFlashes();
     const rounds: { fx: HeldEffect; from: { x: number; z: number }; to: { x: number; z: number }; t: number }[] = [];
     const selected = new Set<number>();
@@ -333,6 +334,34 @@ export class SkirmishScene extends Scene {
       };
       for (const u of match.units) each(u, false);
       for (const b of match.buildings) each(b, true);
+      // Health bars above anything hurt or selected, while you can see it.
+      {
+        const box = canvas.getBoundingClientRect();
+        let n = 0;
+        const bar = (e: Unit | Building, building: boolean) => {
+          const hurt = e.hp < e.maxHp, chosen = building ? selectedBuilding === e.id : selected.has(e.id);
+          if ((!hurt && !chosen) || !(friendly(e.owner) || seen(e.x, e.z))) return;
+          if (building && (BUILDINGS[(e as Building).kind] as BuildingSpec).wall && !hurt) return;
+          const high = building ? Math.max(1.6, BUILDINGS[(e as Building).kind].radius * 1.4 + 0.6) : 1.4;
+          const at = r.project([e.x, up(e.x, e.z) + high, e.z]);
+          if (!at.visible) return;
+          let el = bars[n];
+          if (!el) {
+            el = document.createElement('div');
+            el.style.cssText = 'position:fixed;height:5px;border:1px solid #000;background:#1a1216;pointer-events:none;z-index:5;box-sizing:content-box';
+            el.append(document.createElement('div'));
+            (el.firstChild as HTMLElement).style.cssText = 'height:100%';
+            document.body.append(el); bars.push(el);
+          }
+          const width = building ? 34 + BUILDINGS[(e as Building).kind].radius * 14 : 28, f = Math.max(0, e.hp / e.maxHp);
+          Object.assign(el.style, { display: 'block', width: `${width}px`, left: `${box.left + at.x - width / 2}px`, top: `${box.top + at.y}px` });
+          Object.assign((el.firstChild as HTMLElement).style, { width: `${f * 100}%`, background: f > 0.6 ? '#5fd670' : f > 0.3 ? '#e8b84a' : '#e0503c' });
+          n++;
+        };
+        for (const u of match.units) bar(u, false);
+        for (const b of match.buildings) bar(b, true);
+        for (let i = n; i < bars.length; i++) bars[i]!.style.display = 'none';
+      }
       for (const [id, s] of shown) {
         if (live.has(id)) continue;
         // An enemy building that fell out of your sight stays on the map as you remember it.
