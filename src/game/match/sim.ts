@@ -157,7 +157,7 @@ export class Match {
     const near = this.buildings.some((b) => b.owner === player && !(BUILDINGS[b.kind] as BuildingSpec).wall && Math.hypot(x - b.x, z - b.z) <= BUILD_RADIUS + BUILDINGS[b.kind].radius);
     if (!near) return 'Too far from your buildings.';
     if (spec.wall) {
-      // Walls sit on the tile grid. A gate goes on a finished wall piece, a stone wall may go over a palisade; either takes its place.
+      // Walls sit on the tile grid. A gate goes on a straight run of three finished wall pieces and takes their place.
       [x, z] = snapWall(x, z);
       const old = this.wallAt(player, x, z);
       if (spec.gate && !(old && old.kind === spec.replaces && this.gateAxis(player, x, z, spec.replaces))) return `A gate goes on a straight run of three ${BUILDINGS[spec.replaces as BuildingKind].name.toLowerCase()} pieces.`;

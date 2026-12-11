@@ -44,7 +44,7 @@ const ACCENT: Record<FactionId, number> = { amber: 0xe09a2c, teal: 0x2fb5a6, vio
 const COLOURS = [0x4aa3ff, 0xff5252, 0x5ee07a, 0xffd24a, 0xe070ff, 0xff9a3c, 0x40e0d0, 0xf0f0f0];
 const SLOT: Partial<Record<UnitKind, number>> = { trooper: 0, heavy: 3 };
 const BUILD_KINDS: BuildingKind[] = ['power', 'refinery', 'barracks'];
-const DEFEND_KINDS: BuildingKind[] = ['turret', 'tower', 'flak', 'palisade', 'wall', 'palisadeGate', 'gate'];
+const DEFEND_KINDS: BuildingKind[] = ['turret', 'tower', 'flak', 'wall', 'gate'];
 const TRAIN_KINDS: UnitKind[] = ['trooper', 'heavy', 'harvester'];
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const el = (id: string) => document.querySelector<HTMLElement>(id)!;
@@ -175,16 +175,16 @@ export class SkirmishScene extends Scene {
     };
     /** Wall pictures by faction, tier and which neighbours they join; made when first needed. */
     const wallShapes = new Map<string, Handle>();
-    const wallShape = (faction: FactionId, stone: boolean, mask: number): Handle => {
-      const key = `${faction}:${stone}:${mask}`;
+    const wallShape = (faction: FactionId, mask: number): Handle => {
+      const key = `${faction}:${mask}`;
       let h = wallShapes.get(key);
-      if (!h) { h = r.createGeometry(skinned(weather(wallLink(faction, ACCENT[faction], stone, mask), 9, 0.3))); wallShapes.set(key, h); }
+      if (!h) { h = r.createGeometry(skinned(weather(wallLink(faction, ACCENT[faction], mask), 9, 0.3))); wallShapes.set(key, h); }
       return h;
     };
-    const gateLook = (faction: FactionId, stone: boolean): Handle => {
-      const key = `${faction}:gate:${stone}`;
+    const gateLook = (faction: FactionId): Handle => {
+      const key = `${faction}:gate`;
       let h = wallShapes.get(key);
-      if (!h) { h = r.createGeometry(skinned(weather(gateSpan(faction, ACCENT[faction], stone), 9, 0.3))); wallShapes.set(key, h); }
+      if (!h) { h = r.createGeometry(skinned(weather(gateSpan(faction, ACCENT[faction]), 9, 0.3))); wallShapes.set(key, h); }
       return h;
     };
     const buildingLook = new Map<string, { geometry: Handle; material: typeof plated }>();
@@ -197,7 +197,7 @@ export class SkirmishScene extends Scene {
           const hq = factionHq(faction, accent, 0);
           look = { geometry: r.createGeometry(merge([hqBody(hq, 5, 0.3), hq.glow])), material: hq.smooth ? grimy : plated };
         } else {
-          if (isWall(kind)) look = { geometry: isGate(kind) ? gateLook(faction, kind === 'gate') : wallShape(faction, kind === 'wall', 0), material: plated };
+          if (isWall(kind)) look = { geometry: isGate(kind) ? gateLook(faction) : wallShape(faction, 0), material: plated };
           else {
             const art = ({ turret: 'gunPost', tower: 'beamTower', flak: 'missileBattery' } as Record<string, string>)[kind] ?? kind;
             const model = factionBuilding(faction, accent, art as Parameters<typeof factionBuilding>[2], 0, true);
@@ -294,7 +294,7 @@ export class SkirmishScene extends Scene {
             let mask = 0;
             WALL_DIRS.forEach(([dx, dz], i) => { if (wallTiles.has(tile(b.owner, b.x + dx, b.z + dz))) mask |= 1 << i; });
             const shape = `${faction}:${k}:${mask}`;
-            if (s.shape !== shape) { s.shape = shape; this.world.get(s.body, MeshRenderer)!.geometry = wallShape(faction, k === 'wall', mask); }
+            if (s.shape !== shape) { s.shape = shape; this.world.get(s.body, MeshRenderer)!.geometry = wallShape(faction, mask); }
           }
           body.position = [b.x, up(b.x, b.z), b.z]; body.rotation = quatYaw(isGate(b.kind) ? b.facing : 0); body.teleported = true;
           // Going up: it rises out of the ground as it is built.

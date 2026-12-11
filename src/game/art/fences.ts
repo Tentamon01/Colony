@@ -15,25 +15,15 @@ export function needsTower(mask: number): boolean {
   return dot > -0.7;
 }
 
-const STEEL = 0x5d6572, BRASS = 0xc9a14a, DARK = 0x2a2d33, STONE = 0x8d8a82, SLAG = 0x24201e, EMBER = 0xff6a2a, GLASS = 0xb9a6f0, NIGHT = 0x2c2540, WOOD = 0x6b4a2b, CHAR = 0x2a2220, BONE = 0xcfc8e8;
+const STEEL = 0x5d6572, BRASS = 0xc9a14a, DARK = 0x2a2d33, STONE = 0x8d8a82, SLAG = 0x24201e, EMBER = 0xff6a2a, GLASS = 0xb9a6f0, NIGHT = 0x2c2540;
 
 type Style = 'amber' | 'teal' | 'violet';
 const styleOf = (faction: string): Style => (faction === 'teal' ? 'teal' : faction === 'violet' ? 'violet' : 'amber');
 const rowOf = (n: number, f: (i: number) => MeshData): MeshData[] => Array.from({ length: n }, (_, i) => f(i));
 
 /** A stretch of wall `len` long along local x, from x = 0. */
-function run(style: Style, stone: boolean, len: number): MeshData[] {
-  const h = stone ? 1.5 : 0.95, w = stone ? 0.52 : 0.3, p: MeshData[] = [];
-  if (!stone) {
-    const colour = style === 'teal' ? CHAR : style === 'violet' ? BONE : WOOD, tip = style === 'teal' ? EMBER : style === 'violet' ? GLASS : colour;
-    const n = Math.max(3, Math.round(len / 0.16));
-    for (let i = 0; i < n; i++) {
-      const x = ((i + 0.5) / n) * len, up = (i % 3) * 0.08, z = i % 2 ? 0.06 : -0.06;
-      p.push(drum(colour, 0.09, 0.07, h - 0.15 + up, x, 0, z, 6), drum(tip, 0.075, 0, 0.3, x, h - 0.15 + up, z, 6));
-    }
-    p.push(block(colour, len, 0.07, 0.07, len / 2, 0.35, 0), block(colour, len, 0.07, 0.07, len / 2, 0.7, 0));
-    return p;
-  }
+function run(style: Style, len: number): MeshData[] {
+  const h = 1.5, w = 0.52, p: MeshData[] = [];
   const merlons = (n: number, f: (x: number) => MeshData) => rowOf(n, (i) => f(((i + 0.5) / n) * len));
   if (style === 'amber') {
     p.push(block(STONE, len, h, w, len / 2, h / 2, 0), block(BRASS, len, 0.07, w + 0.06, len / 2, h * 0.55, 0), block(DARK, len, 0.1, w + 0.1, len / 2, 0.05, 0));
@@ -49,14 +39,8 @@ function run(style: Style, stone: boolean, len: number): MeshData[] {
 }
 
 /** A tower standing at local (0, 0). */
-function tower(style: Style, accent: number, stone: boolean): MeshData[] {
+function tower(style: Style, accent: number): MeshData[] {
   const p: MeshData[] = [];
-  if (!stone) {
-    const colour = style === 'teal' ? CHAR : style === 'violet' ? BONE : WOOD, tip = style === 'teal' ? EMBER : style === 'violet' ? GLASS : colour;
-    for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2; p.push(drum(colour, 0.11, 0.09, 1.45, Math.cos(a) * 0.3, 0, Math.sin(a) * 0.3, 6), drum(tip, 0.09, 0, 0.34, Math.cos(a) * 0.3, 1.45, Math.sin(a) * 0.3, 6)); }
-    p.push(drum(colour, 0.3, 0.3, 0.1, 0, 1.0, 0, 8));
-    return p;
-  }
   if (style === 'amber') {
     p.push(block(STONE, 0.95, 2.1, 0.95, 0, 1.05, 0), block(BRASS, 1.02, 0.09, 1.02, 0, 1.4, 0), block(DARK, 1.04, 0.14, 1.04, 0, 0.07, 0), block(DARK, 1.0, 0.12, 1.0, 0, 2.12, 0));
     for (const [x, z] of [[-0.38, -0.38], [0.38, -0.38], [-0.38, 0.38], [0.38, 0.38]] as const) p.push(block(STONE, 0.24, 0.3, 0.24, x, 2.3, z));
@@ -74,22 +58,22 @@ function tower(style: Style, accent: number, stone: boolean): MeshData[] {
 }
 
 /** One wall piece at the middle of its tile: a stretch of wall towards each neighbour it joins, and a tower if it needs one. */
-export function wallLink(faction: string, accent: number, stone: boolean, mask: number): MeshData {
+export function wallLink(faction: string, accent: number, mask: number): MeshData {
   const style = styleOf(faction), parts: MeshData[] = [];
   WALL_DIRS.forEach(([dx, dz], i) => {
     if (!(mask & (1 << i))) return;
-    parts.push(rotateY(merge(run(style, stone, Math.hypot(dx, dz) / 2 + 0.04)), Math.atan2(-dz, dx)));
+    parts.push(rotateY(merge(run(style, Math.hypot(dx, dz) / 2 + 0.04)), Math.atan2(-dz, dx)));
   });
-  if (needsTower(mask)) parts.push(...tower(style, accent, stone));
+  if (needsTower(mask)) parts.push(...tower(style, accent));
   return merge(parts);
 }
 
 /** A gate spans three tiles along local x: a tower on each outer tile, a lintel across the top, the way between open, and a short run of wall at each end to meet the wall beyond. */
-export function gateSpan(faction: string, accent: number, stone: boolean): MeshData {
-  const style = styleOf(faction), h = stone ? 2.1 : 1.4, parts: MeshData[] = [];
+export function gateSpan(faction: string, accent: number): MeshData {
+  const style = styleOf(faction), h = 2.1, parts: MeshData[] = [];
   for (const s of [-1, 1]) {
-    parts.push(...tower(style, accent, stone).map((m) => translate(m, s, 0, 0)));
-    parts.push(translate(rotateY(merge(run(style, stone, 0.54)), s > 0 ? 0 : Math.PI), s, 0, 0));
+    parts.push(...tower(style, accent).map((m) => translate(m, s, 0, 0)));
+    parts.push(translate(rotateY(merge(run(style, 0.54)), s > 0 ? 0 : Math.PI), s, 0, 0));
   }
   parts.push(block(accent, 2.0, 0.18, 0.34, 0, h + 0.15, 0), block(style === 'violet' ? GLASS : STEEL, 1.8, 0.1, 0.24, 0, h - 0.05, 0));
   // Raised bars hanging in the doorway, so it reads as a gate that is open.

@@ -41,7 +41,7 @@ export class Commander {
 
     const count = (kind: BuildingKind) => buildings.filter((b) => b.kind === kind).length;
     const done = (kind: BuildingKind) => buildings.filter((b) => b.kind === kind && b.left <= 0);
-    const DEFENCES: BuildingKind[] = ['turret', 'tower', 'flak', 'palisade', 'palisadeGate', 'wall', 'gate'];
+    const DEFENCES: BuildingKind[] = ['turret', 'tower', 'flak', 'wall', 'gate'];
     const building = buildings.some((b) => b.left > 0 && !DEFENCES.includes(b.kind));
     const power = m.power(this.player);
     const haulers = units.filter((u) => u.kind === 'harvester').length + buildings.reduce((n, b) => n + b.queue.filter((q) => q.kind === 'harvester').length, 0);
@@ -62,33 +62,27 @@ export class Commander {
       }
     }
 
-    // A wall across the way the enemy comes: palisade first, stone once there is a barracks, and a gate in the middle for its own troops.
+    // A wall across the way the enemy comes from, with a gate in the middle for its own troops.
     if (m.seconds > 240 && credits > 600 && !this.walled) {
       const foe = this.nearestFoe(m, hq);
       if (foe) {
         const a = Math.atan2(foe.z - hq.z, foe.x - hq.x), cx = hq.x + Math.cos(a) * 9, cz = hq.z + Math.sin(a) * 9;
         const px = -Math.sin(a), pz = Math.cos(a);
-        const stone = done('barracks').length > 0;
         const tiles = wallLine({ x: cx - px * 5, z: cz - pz * 5 }, { x: cx + px * 5, z: cz + pz * 5 });
         const mid = tiles[Math.floor(tiles.length / 2)]!;
+        const gateHere = m.buildings.some((b) => b.owner === this.player && b.kind === 'gate' && b.x === mid.x && b.z === mid.z);
         let placed = 0, open = 0;
-        const gateHere = m.buildings.some((b) => b.owner === this.player && (b.kind === 'gate' || b.kind === 'palisadeGate') && b.x === mid.x && b.z === mid.z);
         for (const t of tiles) {
           if (gateHere && Math.hypot(t.x - mid.x, t.z - mid.z) < 1.6) continue;
           const here = m.buildings.find((b) => b.owner === this.player && isWall(b.kind) && b.x === t.x && b.z === t.z);
-          if (here && (here.kind === 'wall' || here.kind === 'gate' || here.kind === 'palisadeGate' || !stone)) { if (here.left > 0) open++; continue; }
-          const isMid = t.x === mid.x && t.z === mid.z;
-          const kind: BuildingKind = isMid && here && here.left <= 0 ? (stone ? 'gate' : 'palisadeGate') : stone ? 'wall' : 'palisade';
-          if (isMid && here && here.left > 0) { open++; continue; }
-          if (m.refusal(this.player, kind, t.x, t.z) || !afford(BUILDINGS[kind].cost)) { open++; continue; }
-          order({ t: 'build', kind, x: t.x, z: t.z });
+          if (here) { if (here.left > 0) open++; continue; }
+          if (m.refusal(this.player, 'wall', t.x, t.z) || !afford(BUILDINGS.wall.cost)) { open++; continue; }
+          order({ t: 'build', kind: 'wall', x: t.x, z: t.z });
           if (++placed >= 5) break;
         }
-        // The gate goes in once the piece under it is up.
-        const gateKind: BuildingKind = stone ? 'gate' : 'palisadeGate';
-        const midPiece = m.buildings.find((b) => b.owner === this.player && b.x === mid.x && b.z === mid.z && isWall(b.kind));
-        if (midPiece && midPiece.left <= 0 && midPiece.kind !== gateKind && !placed && !m.refusal(this.player, gateKind, mid.x, mid.z) && afford(BUILDINGS[gateKind].cost)) order({ t: 'build', kind: gateKind, x: mid.x, z: mid.z });
-        if (!placed && !open && midPiece?.kind === gateKind) this.walled = true;
+        // The gate goes in once the pieces under it are up.
+        if (!placed && !open && !gateHere && !m.refusal(this.player, 'gate', mid.x, mid.z) && afford(BUILDINGS.gate.cost)) order({ t: 'build', kind: 'gate', x: mid.x, z: mid.z });
+        if (gateHere && !placed && !open) this.walled = true;
       }
     }
 

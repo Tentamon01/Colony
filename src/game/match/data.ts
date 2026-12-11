@@ -29,7 +29,7 @@ export interface BuildingSpec {
   gate?: boolean;
   /** Ordinary weapons do this share of their damage to it; siege does the whole. */
   armour?: number;
-  /** Can be built over a finished piece of this kind, which it replaces (a stone wall over a palisade). */
+  /** Built over a finished piece of this kind, which it replaces (a gate takes the place of three wall pieces). */
   replaces?: string;
   /** A finished building of this kind must stand first. */
   needs?: string;
@@ -42,10 +42,8 @@ export const BUILDINGS = {
   turret: { name: 'Gun post', cost: 500, hp: 500, radius: 1, power: -15, time: 6, sight: 9, range: 6, dps: 16 },
   tower: { name: 'Guard tower', cost: 400, hp: 450, radius: 0.8, power: -20, time: 9, sight: 15, range: 11, dps: 26, needs: 'barracks' },
   flak: { name: 'Flak tower', cost: 450, hp: 450, radius: 0.9, power: -25, time: 9, sight: 11, range: 9, dps: 30, hits: ['air'], needs: 'barracks' },
-  palisade: { name: 'Palisade', cost: 8, hp: 160, radius: 0.71, power: 0, time: 0.8, sight: 3, wall: true, armour: 0.6 },
-  palisadeGate: { name: 'Palisade gate', cost: 40, hp: 200, radius: 0.71, power: 0, time: 2, sight: 3, wall: true, gate: true, armour: 0.6, replaces: 'palisade' },
-  wall: { name: 'Stone wall', cost: 35, hp: 700, radius: 0.71, power: 0, time: 2.5, sight: 3, wall: true, armour: 0.25, needs: 'barracks', replaces: 'palisade' },
-  gate: { name: 'Stone gate', cost: 110, hp: 900, radius: 0.71, power: 0, time: 4, sight: 3, wall: true, gate: true, armour: 0.25, needs: 'barracks', replaces: 'wall' },
+  wall: { name: 'Wall', cost: 30, hp: 700, radius: 0.71, power: 0, time: 2.5, sight: 3, wall: true, armour: 0.25 },
+  gate: { name: 'Gate', cost: 100, hp: 900, radius: 0.71, power: 0, time: 4, sight: 3, wall: true, gate: true, armour: 0.25, replaces: 'wall' },
 } as const satisfies Record<string, BuildingSpec>;
 export type BuildingKind = keyof typeof BUILDINGS;
 
