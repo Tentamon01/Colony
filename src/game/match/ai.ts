@@ -52,6 +52,7 @@ export class Commander {
       if (power.supply - power.demand < 40) want = 'power';
       else if (!count('refinery')) want = 'refinery';
       else if (!count('barracks')) want = 'barracks';
+      else if (!count('motorWorks') && done('refinery').length && m.seconds > 180) want = 'motorWorks';
       else if (count('refinery') < 2 && units.length > 4) want = 'refinery';
       else if (count('turret') < 2 + Math.floor(m.seconds / 240)) want = 'turret';
       else if (count('tower') < Math.floor(m.seconds / 300) && done('barracks').length) want = 'tower';
@@ -91,10 +92,17 @@ export class Commander {
     if (refinery && haulers < 1 + count('refinery') && afford(UNITS.harvester.cost)) order({ t: 'train', kind: 'harvester', at: refinery.id });
 
     // Troops: a mix, heavier as the match goes on.
-    const army = units.filter((u) => u.kind === 'trooper' || u.kind === 'heavy');
+    const army = units.filter((u) => u.kind === 'trooper' || u.kind === 'heavy' || u.kind === 'tank' || u.kind === 'mortar');
     for (const b of done('barracks')) {
       if (b.queue.length >= 2) continue;
       const kind: UnitKind = this.random() < Math.min(0.6, m.seconds / 600) ? 'heavy' : 'trooper';
+      if (afford(UNITS[kind].cost)) order({ t: 'train', kind, at: b.id });
+    }
+
+    // Vehicles from the motor works: mostly tanks, with a mortar now and then.
+    for (const b of done('motorWorks')) {
+      if (b.queue.length >= 2) continue;
+      const kind: UnitKind = this.random() < 0.25 ? 'mortar' : 'tank';
       if (afford(UNITS[kind].cost)) order({ t: 'train', kind, at: b.id });
     }
 

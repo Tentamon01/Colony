@@ -11,6 +11,7 @@ import { CLIPS, frameAt } from '../art/clips';
 import type { Clip } from '../art/clips';
 import { factionBuilding, still } from '../art/buildings';
 import { gateSpan, WALL_DIRS, wallLink } from '../art/fences';
+import { flakWagon, motorWorks, mortar, mule, tank } from '../art/vehicles';
 import { factionHq, hqBody } from '../art/factionHq';
 import { selectionRing } from '../art/structures';
 import { grime, plating, skin as skinned } from '../art/surface';
@@ -43,9 +44,10 @@ const ACCENT: Record<FactionId, number> = { amber: 0xe09a2c, teal: 0x2fb5a6, vio
 /** Who is who: your colour first, then one for each rival. Allies share a faction look but not a colour. */
 const COLOURS = [0x4aa3ff, 0xff5252, 0x5ee07a, 0xffd24a, 0xe070ff, 0xff9a3c, 0x40e0d0, 0xf0f0f0];
 const SLOT: Partial<Record<UnitKind, number>> = { trooper: 0, heavy: 3 };
-const BUILD_KINDS: BuildingKind[] = ['power', 'refinery', 'barracks'];
+const BUILD_KINDS: BuildingKind[] = ['power', 'refinery', 'barracks', 'motorWorks'];
 const DEFEND_KINDS: BuildingKind[] = ['turret', 'tower', 'flak', 'wall', 'gate'];
-const TRAIN_KINDS: UnitKind[] = ['trooper', 'heavy', 'harvester'];
+const TRAIN_KINDS: UnitKind[] = ['trooper', 'heavy', 'harvester', 'tank', 'mortar', 'flakWagon', 'mule'];
+const VEHICLE_ART: Partial<Record<UnitKind, (faction: string, accent: number) => MeshData>> = { tank, mortar, flakWagon, mule };
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const el = (id: string) => document.querySelector<HTMLElement>(id)!;
 
@@ -193,7 +195,8 @@ export class SkirmishScene extends Scene {
       let look = buildingLook.get(key);
       if (!look) {
         const accent = ACCENT[faction];
-        if (kind === 'hq') {
+        if (kind === 'motorWorks') look = { geometry: r.createGeometry(skinned(weather(motorWorks(faction, accent), 11, 0.4))), material: plated };
+        else if (kind === 'hq') {
           const hq = factionHq(faction, accent, 0);
           look = { geometry: r.createGeometry(merge([hqBody(hq, 5, 0.3), hq.glow])), material: hq.smooth ? grimy : plated };
         } else {
@@ -215,6 +218,7 @@ export class SkirmishScene extends Scene {
       if (!look) {
         const accent = ACCENT[faction], slot = SLOT[kind] ?? 0;
         if (kind === 'harvester') look = { p: puppet(r, (pose) => oreHauler(accent, pose)), material: plated };
+        else if (VEHICLE_ART[kind]) { const g = r.createGeometry(skinned(weather(VEHICLE_ART[kind]!(faction, accent), 12 + slot, 0.35))); look = { p: { idle: [g], walk: [g], attack: [g], walkAttack: [g], death: [g] } as unknown as Puppet, material: plated }; }
         else if (kind === 'vehicle') { const g = r.createGeometry(commandTruck(accent)); look = { p: { idle: [g], walk: [g], attack: [g], walkAttack: [g], death: [g] } as unknown as Puppet, material: plated }; }
         else look = { p: puppet(r, (pose) => unitMesh(faction, slot, accent, pose, 3)), material: smoothMeshes.has(unitMesh(faction, slot, accent, undefined, 3)) ? grimy : plated };
         puppets.set(key, look);
@@ -321,7 +325,7 @@ export class SkirmishScene extends Scene {
           if (u.aim && visible && now - s.last > 0.5) {
             s.last = now;
             const slot = SLOT[u.kind] ?? 0;
-            rounds.push({ fx: holdEffect(shotEffect(faction, slot, 'gun'), 0xffffff, 1.6), from: { x: u.x, z: u.z }, to: u.aim, t: 0 });
+            rounds.push({ fx: holdEffect(shotEffect(faction, slot, u.kind === 'tank' || u.kind === 'mortar' ? 'cannon' : 'gun'), 0xffffff, 1.6), from: { x: u.x, z: u.z }, to: u.aim, t: 0 });
             if (u.kind === 'trooper' || u.kind === 'heavy') flashes.once(faction, slot, [u.x, up(u.x, u.z), u.z], u.facing);
           }
           s.x = u.x; s.z = u.z;
@@ -441,7 +445,7 @@ export class SkirmishScene extends Scene {
 
     const orders = el('#orders');
     orders.hidden = false;
-    orders.replaceChildren(...([['Stop', () => send({ t: 'stop', units: [...selected] })], ['Lock gate', () => { if (selectedBuilding !== null) send({ t: 'lock', building: selectedBuilding }); }], ['Sell', () => { if (selectedBuilding !== null) send({ t: 'sell', building: selectedBuilding }); }]] as [string, () => void][]).map(([text, run]) => {
+    orders.replaceChildren(...([['Stop', () => send({ t: 'stop', units: [...selected] })], ['Unload', () => { for (const id of selected) if (match.unit(id)?.cargo?.length) send({ t: 'unload', transport: id }); }], ['Lock gate', () => { if (selectedBuilding !== null) send({ t: 'lock', building: selectedBuilding }); }], ['Sell', () => { if (selectedBuilding !== null) send({ t: 'sell', building: selectedBuilding }); }]] as [string, () => void][]).map(([text, run]) => {
       const b = Object.assign(document.createElement('button'), { type: 'button', textContent: text });
       b.addEventListener('click', () => { run(); b.blur(); canvas.focus(); });
       return b;
@@ -544,7 +548,9 @@ export class SkirmishScene extends Scene {
       if (input.isDown('Mouse2')) rightDrag += Math.hypot(input.mouse.dx, input.mouse.dy);
       if (input.wasReleased('Mouse2') && rightDrag < 6 && selected.size) {
         const hit = pick(p.x, p.y), ids = [...selected].filter((id) => match.unit(id)?.kind !== 'harvester');
-        if (hit && !friendly(hit.owner)) send({ t: 'attack', units: ids, target: hit.id });
+        const foot = ids.filter((id) => (UNITS[match.unit(id)?.kind ?? 'vehicle'] as { foot?: boolean }).foot);
+        if (hit && !hit.building && hit.owner === me && match.unit(hit.id)?.kind === 'mule' && foot.length) { send({ t: 'load', units: foot, transport: hit.id }); tell(`${foot.length} boarding.`); }
+        else if (hit && !friendly(hit.owner)) send({ t: 'attack', units: ids, target: hit.id });
         else { const g = groundAt(p.x, p.y); send({ t: 'move', units: ids, x: g.x, z: g.z, attack: attackMove }); }
         attackMove = false;
       }
@@ -595,7 +601,7 @@ export class SkirmishScene extends Scene {
         const vehicle = match.mine(me).units.find((u) => u.kind === 'vehicle');
         deploy.hidden = !vehicle;
         const queue = selectedBuilding !== null ? match.building(selectedBuilding)?.queue.length : 0;
-        status.textContent = vehicle ? 'Drive the vehicle (select it, right-click), then Deploy (E).' : selectedBuilding !== null ? `${BUILDINGS[match.building(selectedBuilding)?.kind ?? 'hq'].name}${match.building(selectedBuilding)?.locked ? ' (locked)' : ''}${queue ? ` · ${queue} in production` : ''} · Delete sells` : `${selected.size} selected · Q attack-move · X stop · P pause`;
+        status.textContent = vehicle ? 'Drive the vehicle (select it, right-click), then Deploy (E).' : selectedBuilding !== null ? `${BUILDINGS[match.building(selectedBuilding)?.kind ?? 'hq'].name}${match.building(selectedBuilding)?.locked ? ' (locked)' : ''}${queue ? ` · ${queue} in production` : ''} · Delete sells` : `${selected.size} selected${[...selected].map((id) => match.unit(id)).filter((x) => x?.cargo).map((x) => ` · ${x!.cargo!.length}/${(UNITS[x!.kind] as { cargo?: number }).cargo} aboard`).join('')} · Q attack-move · X stop · P pause`;
         if (vehicle && frame === 0) selected.add(vehicle.id);
         if (match.units.some((u) => friendly(u.owner) && u.firing) && performance.now() - spoke > 350) { spoke = performance.now(); sfx('shot'); }
         if (frame++ % 6 === 0) paintMinimap();

@@ -23,6 +23,8 @@ export type Order =
   | { t: 'stop'; units: number[] }
   | { t: 'sell'; building: number }
   | { t: 'lock'; building: number; locked?: boolean }
+  | { t: 'load'; units: number[]; transport: number }
+  | { t: 'unload'; transport: number }
   | { t: 'concede' };
 export interface PlayerOrder { player: number; order: Order }
 
@@ -30,6 +32,8 @@ export interface Player extends PlayerSetup { id: number; credits: number; alive
 export interface Unit {
   id: number; owner: number; kind: UnitKind; x: number; z: number; hp: number; maxHp: number; facing: number;
   path: Point[]; goal?: Point; needPath: boolean; attackMove: boolean; target?: number; /** Walled out: going to a wall to break it, then on to the real goal. */ breach?: { wall: number; goal: Point }; firing?: boolean; aim?: Point;
+  /** A transport: the soldiers inside, which are out of the match's world until they get out. */ cargo?: Unit[];
+  /** On the way to a transport to climb aboard. */ boarding?: number;
   // Haulers only.
   load: number; state: 'seek' | 'load' | 'haul' | 'unload'; timer: number; field?: number;
 }
@@ -74,6 +78,7 @@ export class Match {
   winner = -2;
   private nextId = 1;
   private pending: number[] = [];
+  private boarders: [Unit, Unit][] = [];
   private grid = new Map<number, (Unit | Building)[]>();
 
   constructor(setup: MatchSetup) {
@@ -252,6 +257,26 @@ export class Match {
       case 'stop':
         for (const u of owned(order.units)) { u.goal = undefined; u.path = []; u.target = undefined; u.attackMove = false; }
         return true;
+      case 'load': {
+        const t = this.unit(order.transport);
+        if (!t || t.owner !== player || !(UNITS[t.kind] as UnitSpec).cargo) return false;
+        const list = owned(order.units).filter((u) => (UNITS[u.kind] as UnitSpec).foot);
+        list.forEach((u) => { u.boarding = t.id; u.target = undefined; u.attackMove = false; u.path = []; u.goal = { x: t.x, z: t.z }; u.needPath = true; this.pending.push(u.id); });
+        return list.length > 0;
+      }
+      case 'unload': {
+        const t = this.unit(order.transport);
+        if (!t || t.owner !== player || !t.cargo?.length) return false;
+        const keep: Unit[] = [], before = t.cargo.length;
+        for (const c of t.cargo) {
+          const spot = this.spotBeside(t, UNITS[c.kind].radius, this.players[c.owner]!.team);
+          if (!spot) { keep.push(c); continue; }
+          c.x = spot.x; c.z = spot.z; c.path = []; c.goal = undefined; c.boarding = undefined; c.needPath = false;
+          this.units.push(c);
+        }
+        t.cargo = keep;
+        return keep.length < before;
+      }
       case 'lock': {
         const b = this.building(order.building);
         if (!b || b.owner !== player || !(BUILDINGS[b.kind] as BuildingSpec).gate) return false;
@@ -280,6 +305,7 @@ export class Match {
     this.construction();
     for (const b of this.buildings) this.defend(b);
     for (const u of this.units) u.kind === 'harvester' ? this.haul(u) : this.fight(u);
+    this.board();
     this.separate();
     this.bury();
     this.judge();
@@ -340,6 +366,28 @@ export class Match {
     }
   }
 
+  /** A free spot round a unit for something of radius `r` to stand on. */
+  private spotBeside(t: Unit, r: number, team: number): Point | null {
+    for (let ring = UNITS[t.kind].radius + r + 0.2; ring < UNITS[t.kind].radius + r + 3; ring += 0.6) for (let k = 0; k < 12; k++) {
+      const a = (k / 12) * Math.PI * 2, x = t.x + Math.cos(a) * ring, z = t.z + Math.sin(a) * ring;
+      if (this.ground.isFree(x, z, r, team)) return { x, z };
+    }
+    return null;
+  }
+
+  /** Soldiers that have reached their transport climb aboard, if there is room. */
+  private board(): void {
+    for (const [u, t] of this.boarders) {
+      const room = ((UNITS[t.kind] as UnitSpec).cargo ?? 0) - (t.cargo?.length ?? 0);
+      const i = this.units.indexOf(u);
+      if (i < 0 || room <= 0 || t.hp <= 0) { u.boarding = undefined; continue; }
+      this.units.splice(i, 1);
+      (t.cargo ??= []).push(u);
+      u.boarding = undefined; u.goal = undefined; u.path = []; u.target = undefined; u.firing = false;
+    }
+    this.boarders = [];
+  }
+
   /** The wall round an unreachable goal that is nearest the unit, if any stands within 30 of the goal. */
   private nearestWall(at: Point, from: Point): Building | undefined {
     let best: Building | undefined, bd = Infinity;
@@ -365,19 +413,19 @@ export class Match {
       next.left -= TICK * (this.lowPower(b.owner) ? 0.5 : 1);
       if (next.left > 0) continue;
       b.queue.shift();
-      const spot = this.free(b);
+      const spot = this.free(b, UNITS[next.kind].radius);
       if (spot) this.addUnit(b.owner, next.kind, spot.x, spot.z);
       else { next.left = 0; b.queue.unshift(next); }
     }
   }
 
   /** A free spot beside a building. */
-  private free(b: Building): Point | null {
-    const r = BUILDINGS[b.kind].radius + 1;
+  private free(b: Building, ur = 0.7): Point | null {
+    const r = BUILDINGS[b.kind].radius + ur + 0.3;
     for (let i = 0; i < 16; i++) {
       const a = (i / 16) * Math.PI * 2;
       const x = b.x + Math.cos(a) * r, z = b.z + Math.sin(a) * r;
-      if (this.ground.isFree(x, z, 0.7)) return { x, z };
+      if (this.ground.isFree(x, z, ur)) return { x, z };
     }
     return null;
   }
@@ -411,14 +459,26 @@ export class Match {
       if (!wall) { u.goal = u.breach.goal; u.breach = undefined; u.needPath = true; this.pending.push(u.id); }
       else if (u.goal === undefined && u.target === undefined && !u.needPath) target = wall, u.target = wall.id;   // there: break it
     }
+    if (u.boarding !== undefined) {
+      const t = this.unit(u.boarding);
+      if (!t || t.owner !== u.owner || (t.cargo?.length ?? 0) >= ((UNITS[t.kind] as UnitSpec).cargo ?? 0)) u.boarding = undefined;
+      else if (Math.hypot(t.x - u.x, t.z - u.z) <= UNITS[t.kind].radius + spec.radius + 0.8) { this.boarders.push([u, t]); return; }
+      else if (!u.goal || Math.hypot(u.goal.x - t.x, u.goal.z - t.z) > 1.5) { u.goal = { x: t.x, z: t.z }; u.needPath = true; this.pending.push(u.id); }
+    }
     const armed = 'dps' in spec;
     // Idle troops, and troops attack-moving, pick a fight with whatever is in sight.
-    if (armed && !target && !u.breach && (!u.goal || u.attackMove)) target = this.nearestEnemy(u.owner, u.x, u.z, spec.sight, (spec as UnitSpec).hits ?? LAND);
+    if (armed && !target && !u.breach && u.boarding === undefined && (!u.goal || u.attackMove)) target = this.nearestEnemy(u.owner, u.x, u.z, spec.sight, (spec as UnitSpec).hits ?? LAND);
     if (armed && target) {
       const d = Math.hypot(target.x - u.x, target.z - u.z) - this.reachOf(target);
       if (d <= spec.range) {
         u.firing = true; u.aim = { x: target.x, z: target.z }; u.facing = Math.atan2(-(target.z - u.z), target.x - u.x);
-        this.hurt(target, spec.dps * FACTION[p.faction].damage * TICK, u.owner, !!(spec as UnitSpec).siege);
+        const dmg = spec.dps * FACTION[p.faction].damage * TICK, siege = !!(spec as UnitSpec).siege;
+        this.hurt(target, dmg, u.owner, siege);
+        const splash = (spec as UnitSpec).splash;
+        if (splash) for (const e of [...this.units, ...this.buildings]) {
+          if (e === target || !this.hostile(u.owner, e.owner) || Math.hypot(e.x - target.x, e.z - target.z) > splash) continue;
+          this.hurt(e, dmg * 0.5, u.owner, siege);
+        }
         return;
       }
       // Out of range: close in when ordered to or when it is a chase, but not forever.
@@ -511,9 +571,9 @@ export class Match {
     for (let i = this.units.length - 1; i >= 0; i--) {
       const u = this.units[i]!;
       if (u.hp > 0) continue;
-      const by = (u as { dead?: number }).dead;
-      if (by !== undefined && by !== u.owner) this.players[by]!.kills++;
-      this.players[u.owner]!.lost++;
+      const by = (u as { dead?: number }).dead, riders = u.cargo?.length ?? 0;
+      if (by !== undefined && by !== u.owner) this.players[by]!.kills += 1 + riders;
+      this.players[u.owner]!.lost += 1 + riders;
       this.units.splice(i, 1);
     }
     for (let i = this.buildings.length - 1; i >= 0; i--) {
@@ -549,7 +609,7 @@ export class Match {
     const mix = (n: number) => { h = Math.imul(h ^ (Math.round(n * 1000) | 0), 16777619) >>> 0; };
     mix(this.tick);
     for (const p of this.players) { mix(p.credits); mix(p.kills); mix(p.alive ? 1 : 0); }
-    for (const u of this.units) { mix(u.id); mix(u.x); mix(u.z); mix(u.hp); }
+    for (const u of this.units) { mix(u.id); mix(u.x); mix(u.z); mix(u.hp); if (u.cargo) mix(u.cargo.length); }
     for (const b of this.buildings) { mix(b.id); mix(b.hp); mix(b.left); }
     for (const o of this.ore) mix(o.amount);
     return h.toString(16);

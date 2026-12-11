@@ -43,16 +43,21 @@ export const BUILDINGS = {
   tower: { name: 'Guard tower', cost: 400, hp: 450, radius: 0.8, power: -20, time: 9, sight: 15, range: 11, dps: 26, needs: 'barracks' },
   flak: { name: 'Flak tower', cost: 450, hp: 450, radius: 0.9, power: -25, time: 9, sight: 11, range: 9, dps: 30, hits: ['air'], needs: 'barracks' },
   wall: { name: 'Wall', cost: 30, hp: 700, radius: 0.71, power: 0, time: 2.5, sight: 3, wall: true, armour: 0.25 },
+  motorWorks: { name: 'Motor works', cost: 1000, hp: 900, radius: 2, power: -30, time: 12, sight: 7, needs: 'refinery' },
   gate: { name: 'Gate', cost: 100, hp: 900, radius: 0.71, power: 0, time: 4, sight: 3, wall: true, gate: true, armour: 0.25, replaces: 'wall' },
 } as const satisfies Record<string, BuildingSpec>;
 export type BuildingKind = keyof typeof BUILDINGS;
 
-export interface UnitSpec { name: string; cost: number; hp: number; radius: number; speed: number; time: number; sight: number; range?: number; dps?: number; from?: BuildingKind; move?: Domain; hits?: readonly Domain[]; /** Siege weapons do full damage to walls. */ siege?: boolean }
+export interface UnitSpec { name: string; cost: number; hp: number; radius: number; speed: number; time: number; sight: number; range?: number; dps?: number; from?: BuildingKind; move?: Domain; hits?: readonly Domain[]; /** Siege weapons do full damage to walls. */ siege?: boolean; /** Soldiers on foot: can ride in a transport. */ foot?: boolean; /** How many soldiers on foot it carries. */ cargo?: number; /** Its shells also hurt things this near the target, for half. */ splash?: number }
 export const UNITS = {
   vehicle: { name: 'Command vehicle', cost: 0, hp: 600, radius: 1.2, speed: 4.5, time: 0, sight: 9 },
   harvester: { name: 'Hauler', cost: 900, hp: 320, radius: 0.9, speed: 2.8, time: 12, sight: 6, from: 'refinery' },
-  trooper: { name: 'Trooper', cost: 150, hp: 100, radius: 0.4, speed: 3, time: 5, sight: 8, range: 4, dps: 10, from: 'barracks' },
-  heavy: { name: 'Heavy', cost: 450, hp: 320, radius: 0.6, speed: 2.2, time: 11, sight: 8, range: 5, dps: 22, from: 'barracks' },
+  trooper: { name: 'Trooper', cost: 150, hp: 100, radius: 0.4, speed: 3, time: 5, sight: 8, range: 4, dps: 10, from: 'barracks', foot: true },
+  heavy: { name: 'Heavy', cost: 450, hp: 320, radius: 0.6, speed: 2.2, time: 11, sight: 8, range: 5, dps: 22, from: 'barracks', foot: true },
+  tank: { name: 'Tank', cost: 700, hp: 700, radius: 0.9, speed: 3.2, time: 14, sight: 9, range: 6.5, dps: 34, from: 'motorWorks' },
+  mortar: { name: 'Mortar', cost: 650, hp: 260, radius: 0.8, speed: 1.9, time: 13, sight: 8, range: 13, dps: 20, from: 'motorWorks', siege: true, splash: 2 },
+  flakWagon: { name: 'Flak wagon', cost: 600, hp: 380, radius: 0.9, speed: 3, time: 12, sight: 10, range: 9, dps: 30, from: 'motorWorks', hits: ['air'] },
+  mule: { name: 'Mule', cost: 500, hp: 450, radius: 1, speed: 3.4, time: 10, sight: 7, from: 'motorWorks', cargo: 6 },
 } as const satisfies Record<string, UnitSpec>;
 export type UnitKind = keyof typeof UNITS;
 
