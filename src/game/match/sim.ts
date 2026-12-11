@@ -1,0 +1,422 @@
+/**
+ * The PvP match, with no drawing and no clock of its own: step() advances one tick, and the same setup plus the same
+ * orders on each tick always give the same match. Server and tests run this; the screen only reads it.
+ */
+import { Ground } from '../ground.ts';
+import type { Point } from '../ground.ts';
+import { BUILDINGS, BUILD_RADIUS, FACTION, LOAD_TIME, ORE_LOAD, SALE_SHARE, START_CREDITS, TICK, TICKS_PER_SECOND, UNITS, UNLOAD_TIME, unitMaxHealth } from './data.ts';
+import type { BuildingKind, FactionId, UnitKind } from './data.ts';
+import { skirmishMap } from './map.ts';
+import type { OreField, SkirmishMap } from './map.ts';
+
+export interface PlayerSetup { name: string; team: number; faction: FactionId; ai?: boolean }
+export interface MatchSetup { seed: number; players: PlayerSetup[]; credits?: number }
+
+export type Order =
+  | { t: 'deploy'; unit: number }
+  | { t: 'build'; kind: BuildingKind; x: number; z: number }
+  | { t: 'train'; kind: UnitKind; at: number }
+  | { t: 'move'; units: number[]; x: number; z: number; attack?: boolean }
+  | { t: 'attack'; units: number[]; target: number }
+  | { t: 'stop'; units: number[] }
+  | { t: 'sell'; building: number }
+  | { t: 'concede' };
+export interface PlayerOrder { player: number; order: Order }
+
+export interface Player extends PlayerSetup { id: number; credits: number; alive: boolean; start: Point; kills: number; lost: number }
+export interface Unit {
+  id: number; owner: number; kind: UnitKind; x: number; z: number; hp: number; maxHp: number; facing: number;
+  path: Point[]; goal?: Point; needPath: boolean; attackMove: boolean; target?: number; firing?: boolean;
+  // Haulers only.
+  load: number; state: 'seek' | 'load' | 'haul' | 'unload'; timer: number; field?: number;
+}
+export interface Building {
+  id: number; owner: number; kind: BuildingKind; x: number; z: number; hp: number; maxHp: number;
+  /** Seconds of construction still to do; it does nothing until it is 0. */
+  left: number; queue: { kind: UnitKind; left: number }[]; firing?: boolean; facing: number;
+}
+
+const CELL = 6;
+
+export class Match {
+  readonly setup: MatchSetup;
+  readonly map: SkirmishMap;
+  readonly ground: Ground;
+  readonly players: Player[];
+  readonly units: Unit[] = [];
+  readonly buildings: Building[] = [];
+  readonly ore: OreField[];
+  tick = 0;
+  over = false;
+  /** Winning team once the match is over, or -1 for a draw. */
+  winner = -2;
+  private nextId = 1;
+  private pending: number[] = [];
+  private grid = new Map<number, (Unit | Building)[]>();
+
+  constructor(setup: MatchSetup) {
+    this.setup = setup;
+    this.map = skirmishMap(setup.seed, setup.players.length);
+    this.ore = this.map.ore.map((o) => ({ ...o }));
+    this.ground = new Ground(this.map.half, [...this.map.rocks]);
+    this.players = setup.players.map((p, id) => ({ ...p, id, credits: setup.credits ?? START_CREDITS, alive: true, start: this.map.starts[id]!, kills: 0, lost: 0 }));
+    for (const p of this.players) {
+      this.addUnit(p.id, 'vehicle', p.start.x, p.start.z);
+    }
+  }
+
+  get seconds(): number { return this.tick / TICKS_PER_SECOND; }
+
+  unit(id: number): Unit | undefined { return this.units.find((u) => u.id === id); }
+  building(id: number): Building | undefined { return this.buildings.find((b) => b.id === id); }
+  entity(id: number): Unit | Building | undefined { return this.unit(id) ?? this.building(id); }
+  mine(player: number): { units: Unit[]; buildings: Building[] } {
+    return { units: this.units.filter((u) => u.owner === player), buildings: this.buildings.filter((b) => b.owner === player) };
+  }
+  hostile(a: number, b: number): boolean { return this.players[a]!.team !== this.players[b]!.team; }
+
+  /** Power made less power used, over the buildings that are up. */
+  power(player: number): { supply: number; demand: number } {
+    let supply = 0, demand = 0;
+    for (const b of this.buildings) {
+      if (b.owner !== player || b.left > 0) continue;
+      const p = BUILDINGS[b.kind].power;
+      if (p > 0) supply += p; else demand -= p;
+    }
+    return { supply, demand };
+  }
+  private lowPower(player: number): boolean { const p = this.power(player); return p.demand > p.supply; }
+
+  private addUnit(owner: number, kind: UnitKind, x: number, z: number): Unit {
+    const maxHp = unitMaxHealth(kind, this.players[owner]!.faction);
+    const u: Unit = { id: this.nextId++, owner, kind, x, z, hp: maxHp, maxHp, facing: 0, path: [], needPath: false, attackMove: false, load: 0, state: 'seek', timer: 0 };
+    this.units.push(u);
+    return u;
+  }
+
+  private addBuilding(owner: number, kind: BuildingKind, x: number, z: number, built: boolean): Building {
+    const spec = BUILDINGS[kind];
+    const b: Building = { id: this.nextId++, owner, kind, x, z, hp: spec.hp, maxHp: spec.hp, left: built ? 0 : spec.time, queue: [], facing: 0 };
+    this.buildings.push(b);
+    this.ground.obstacles.push({ x, z, r: spec.radius });
+    return b;
+  }
+
+  private removeBuilding(b: Building): void {
+    this.buildings.splice(this.buildings.indexOf(b), 1);
+    const i = this.ground.obstacles.findIndex((o) => o.x === b.x && o.z === b.z && o.r === BUILDINGS[b.kind].radius);
+    if (i >= 0) this.ground.obstacles.splice(i, 1);
+  }
+
+  /** Why a building cannot go here, or null when it can. */
+  refusal(player: number, kind: BuildingKind, x: number, z: number): string | null {
+    const p = this.players[player]!;
+    if (!p.alive) return 'Out of the match.';
+    if (p.credits < BUILDINGS[kind].cost) return 'Not enough credits.';
+    const near = this.buildings.some((b) => b.owner === player && Math.hypot(x - b.x, z - b.z) <= BUILD_RADIUS + BUILDINGS[b.kind].radius);
+    if (!near) return 'Too far from your buildings.';
+    if (!this.ground.isFree(x, z, BUILDINGS[kind].radius + 0.2)) return 'Something is in the way.';
+    return null;
+  }
+
+  // ---- orders ----------------------------------------------------------------------------------------------------
+  apply({ player, order }: PlayerOrder): boolean {
+    const p = this.players[player];
+    if (!p || !p.alive || this.over) return false;
+    const owned = (ids: number[]) => ids.map((id) => this.unit(id)).filter((u): u is Unit => !!u && u.owner === player);
+    switch (order.t) {
+      case 'concede':
+        this.eliminate(p);
+        return true;
+      case 'deploy': {
+        const u = this.unit(order.unit);
+        if (!u || u.owner !== player || u.kind !== 'vehicle') return false;
+        const r = BUILDINGS.hq.radius;
+        this.units.splice(this.units.indexOf(u), 1);
+        if (!this.ground.isFree(u.x, u.z, r)) { this.units.push(u); return false; }
+        this.addBuilding(player, 'hq', u.x, u.z, true);
+        return true;
+      }
+      case 'build': {
+        if (this.refusal(player, order.kind, order.x, order.z) || order.kind === 'hq') return false;
+        p.credits -= BUILDINGS[order.kind].cost;
+        this.addBuilding(player, order.kind, order.x, order.z, false);
+        return true;
+      }
+      case 'train': {
+        const b = this.building(order.at), spec = UNITS[order.kind];
+        if (!b || b.owner !== player || b.left > 0 || !('from' in spec) || spec.from !== b.kind || p.credits < spec.cost || b.queue.length >= 5) return false;
+        p.credits -= spec.cost;
+        b.queue.push({ kind: order.kind, left: spec.time });
+        return true;
+      }
+      case 'move':
+      case 'attack': {
+        const list = owned(order.units).filter((u) => u.kind !== 'vehicle' || order.t === 'move');
+        const target = order.t === 'attack' ? this.entity(order.target) : undefined;
+        if (order.t === 'attack' && (!target || target.owner === player || !this.hostile(player, target.owner))) return false;
+        list.forEach((u, i) => {
+          u.target = target?.id; u.attackMove = order.t === 'move' && !!order.attack; u.path = [];
+          // Spread out round the spot instead of piling on it.
+          const to = order.t === 'move' ? { x: order.x + ((i % 4) - 1.5) * 1.1, z: order.z + Math.floor(i / 4) * 1.1 } : { x: target!.x, z: target!.z };
+          u.goal = to; u.needPath = true; this.pending.push(u.id);
+        });
+        return list.length > 0;
+      }
+      case 'stop':
+        for (const u of owned(order.units)) { u.goal = undefined; u.path = []; u.target = undefined; u.attackMove = false; }
+        return true;
+      case 'sell': {
+        const b = this.building(order.building);
+        if (!b || b.owner !== player || b.kind === 'hq' || b.left > 0) return false;
+        p.credits += Math.round(BUILDINGS[b.kind].cost * SALE_SHARE);
+        this.removeBuilding(b);
+        return true;
+      }
+    }
+  }
+
+  // ---- the tick --------------------------------------------------------------------------------------------------
+  step(orders: PlayerOrder[] = []): void {
+    if (this.over) return;
+    for (const o of orders) this.apply(o);
+    this.tick++;
+    this.index();
+    this.pathing();
+    this.construction();
+    for (const b of this.buildings) this.defend(b);
+    for (const u of this.units) u.kind === 'harvester' ? this.haul(u) : this.fight(u);
+    this.separate();
+    this.bury();
+    this.judge();
+  }
+
+  private key(x: number, z: number): number { return Math.floor(x / CELL) * 4096 + Math.floor(z / CELL); }
+
+  private index(): void {
+    this.grid.clear();
+    for (const e of [...this.units, ...this.buildings]) {
+      const k = this.key(e.x, e.z);
+      const cell = this.grid.get(k);
+      if (cell) cell.push(e); else this.grid.set(k, [e]);
+    }
+  }
+
+  /** The nearest thing of another team within `radius`, or none. Units are taken before buildings of equal distance. */
+  private nearestEnemy(owner: number, x: number, z: number, radius: number): Unit | Building | undefined {
+    let best: Unit | Building | undefined, bestD = radius;
+    const reach = Math.ceil(radius / CELL);
+    const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL);
+    for (let i = cx - reach; i <= cx + reach; i++) for (let j = cz - reach; j <= cz + reach; j++) {
+      for (const e of this.grid.get(i * 4096 + j) ?? []) {
+        if (!this.hostile(owner, e.owner)) continue;
+        const d = Math.hypot(e.x - x, e.z - z) - this.reachOf(e);
+        if (d < bestD || (d === bestD && best && e.id < best.id)) { best = e; bestD = d; }
+      }
+    }
+    return best;
+  }
+
+  private reachOf(e: Unit | Building): number { return 'queue' in e ? BUILDINGS[e.kind].radius : UNITS[e.kind].radius; }
+
+  private pathing(): void {
+    // A few path searches a tick keeps big orders from stalling the match.
+    for (let n = 0; n < 3 && this.pending.length; n++) {
+      const u = this.unit(this.pending.shift()!);
+      if (!u || !u.goal || !u.needPath) continue;
+      u.needPath = false;
+      const path = this.ground.findPath(u, u.goal, UNITS[u.kind].radius);
+      if (path.length) u.path = path; else u.goal = undefined;
+    }
+  }
+
+  private construction(): void {
+    for (const b of this.buildings) {
+      if (b.left > 0) { b.left = Math.max(0, b.left - TICK * (this.lowPower(b.owner) ? 0.5 : 1)); continue; }
+      const next = b.queue[0];
+      if (!next) continue;
+      next.left -= TICK * (this.lowPower(b.owner) ? 0.5 : 1);
+      if (next.left > 0) continue;
+      b.queue.shift();
+      const spot = this.free(b);
+      if (spot) this.addUnit(b.owner, next.kind, spot.x, spot.z);
+      else { next.left = 0; b.queue.unshift(next); }
+    }
+  }
+
+  /** A free spot beside a building. */
+  private free(b: Building): Point | null {
+    const r = BUILDINGS[b.kind].radius + 1;
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2;
+      const x = b.x + Math.cos(a) * r, z = b.z + Math.sin(a) * r;
+      if (this.ground.isFree(x, z, 0.7)) return { x, z };
+    }
+    return null;
+  }
+
+  private defend(b: Building): void {
+    const spec = BUILDINGS[b.kind];
+    b.firing = false;
+    if (b.left > 0 || !('dps' in spec) || this.lowPower(b.owner)) return;
+    const t = this.nearestEnemy(b.owner, b.x, b.z, spec.range);
+    if (!t) return;
+    b.firing = true; b.facing = Math.atan2(-(t.z - b.z), t.x - b.x);
+    this.hurt(t, spec.dps * FACTION[this.players[b.owner]!.faction].damage * TICK, b.owner);
+  }
+
+  private hurt(t: Unit | Building, amount: number, by: number): void {
+    t.hp -= amount;
+    if (t.hp <= 0 && !('dead' in t)) (t as { dead?: number }).dead = by;
+  }
+
+  private fight(u: Unit): void {
+    const spec = UNITS[u.kind], p = this.players[u.owner]!;
+    const speed = spec.speed * FACTION[p.faction].speed;
+    u.firing = false;
+    let target = u.target !== undefined ? this.entity(u.target) : undefined;
+    if (target && !this.hostile(u.owner, target.owner)) target = undefined;
+    if (u.target !== undefined && !target) { u.target = undefined; }
+    const armed = 'dps' in spec;
+    // Idle troops, and troops attack-moving, pick a fight with whatever is in sight.
+    if (armed && !target && (!u.goal || u.attackMove)) target = this.nearestEnemy(u.owner, u.x, u.z, spec.sight);
+    if (armed && target) {
+      const d = Math.hypot(target.x - u.x, target.z - u.z) - this.reachOf(target);
+      if (d <= spec.range) {
+        u.firing = true; u.facing = Math.atan2(-(target.z - u.z), target.x - u.x);
+        this.hurt(target, spec.dps * FACTION[p.faction].damage * TICK, u.owner);
+        return;
+      }
+      // Out of range: close in when ordered to or when it is a chase, but not forever.
+      if (u.target !== undefined || (!u.goal) || u.attackMove) { this.walk(u, { x: target.x, z: target.z }, speed, spec.range * 0.8 + this.reachOf(target)); return; }
+    }
+    const goal = u.path[0];
+    if (!goal) { if (u.goal && !u.needPath) u.goal = undefined; return; }
+    this.advance(u, goal, speed, true);
+  }
+
+  /** Moves straight at a point when the way is clear, and by path otherwise. */
+  private walk(u: Unit, to: Point, speed: number, stop: number): void {
+    if (Math.hypot(to.x - u.x, to.z - u.z) <= stop) return;
+    this.advance(u, to, speed, false);
+  }
+
+  private advance(u: Unit, goal: Point, speed: number, waypoint: boolean): void {
+    const dx = goal.x - u.x, dz = goal.z - u.z, d = Math.hypot(dx, dz), step = Math.min(d, speed * TICK);
+    if (d > 0.0001) {
+      const nx = u.x + (dx / d) * step, nz = u.z + (dz / d) * step;
+      if (this.ground.isFree(nx, nz, UNITS[u.kind].radius)) { u.x = nx; u.z = nz; }
+      else if (this.ground.isFree(nx, u.z, UNITS[u.kind].radius)) u.x = nx;
+      else if (this.ground.isFree(u.x, nz, UNITS[u.kind].radius)) u.z = nz;
+      u.facing = Math.atan2(-dz, dx);
+    }
+    if (waypoint && d - step < 0.05) u.path.shift();
+  }
+
+  /** Haulers dig ore, carry it to the nearest refinery or headquarters of their own, and go back. */
+  private haul(u: Unit): void {
+    const speed = UNITS.harvester.speed * FACTION[this.players[u.owner]!.faction].speed;
+    const dock = (): Building | undefined => {
+      let best: Building | undefined, bd = Infinity;
+      for (const b of this.buildings) {
+        if (b.owner !== u.owner || b.left > 0 || (b.kind !== 'refinery' && b.kind !== 'hq')) continue;
+        const d = Math.hypot(b.x - u.x, b.z - u.z) - (b.kind === 'hq' ? 0 : 3);
+        if (d < bd) { bd = d; best = b; }
+      }
+      return best;
+    };
+    if (u.state === 'seek') {
+      let best = -1, bd = Infinity;
+      this.ore.forEach((o, i) => { const d = Math.hypot(o.x - u.x, o.z - u.z); if (o.amount > 0 && d < bd) { bd = d; best = i; } });
+      if (best < 0) return;
+      u.field = best;
+      const f = this.ore[best]!;
+      if (bd <= 2.2) { u.state = 'load'; u.timer = LOAD_TIME; } else this.advance(u, f, speed, false);
+    } else if (u.state === 'load') {
+      u.timer -= TICK;
+      if (u.timer > 0) return;
+      const f = this.ore[u.field!]!, take = Math.min(ORE_LOAD, f.amount);
+      f.amount -= take; u.load = take; u.state = 'haul';
+    } else if (u.state === 'haul') {
+      const home = dock();
+      if (!home) return;
+      if (Math.hypot(home.x - u.x, home.z - u.z) <= BUILDINGS[home.kind].radius + 1.6) { u.state = 'unload'; u.timer = UNLOAD_TIME; }
+      else this.advance(u, { x: home.x, z: home.z }, speed, false);
+    } else {
+      u.timer -= TICK;
+      if (u.timer > 0) return;
+      this.players[u.owner]!.credits += u.load; u.load = 0; u.state = 'seek';
+    }
+  }
+
+  /** Units that overlap push each other apart, so a group spreads out instead of stacking. */
+  private separate(): void {
+    for (const u of this.units) {
+      const r = UNITS[u.kind].radius;
+      let px = 0, pz = 0;
+      const cx = Math.floor(u.x / CELL), cz = Math.floor(u.z / CELL);
+      for (let i = cx - 1; i <= cx + 1; i++) for (let j = cz - 1; j <= cz + 1; j++) {
+        for (const e of this.grid.get(i * 4096 + j) ?? []) {
+          if (e === u || 'queue' in e) continue;
+          const min = r + UNITS[e.kind].radius, dx = u.x - e.x, dz = u.z - e.z, d = Math.hypot(dx, dz);
+          if (d >= min) continue;
+          // Exactly on top of each other: split by id, so it is the same every run.
+          if (d < 0.0001) { px += u.id < e.id ? -0.05 : 0.05; continue; }
+          px += (dx / d) * (min - d) * 0.5; pz += (dz / d) * (min - d) * 0.5;
+        }
+      }
+      if (px || pz) {
+        const nx = u.x + px, nz = u.z + pz;
+        if (this.ground.isFree(nx, nz, r)) { u.x = nx; u.z = nz; }
+      }
+    }
+  }
+
+  private bury(): void {
+    for (let i = this.units.length - 1; i >= 0; i--) {
+      const u = this.units[i]!;
+      if (u.hp > 0) continue;
+      const by = (u as { dead?: number }).dead;
+      if (by !== undefined && by !== u.owner) this.players[by]!.kills++;
+      this.players[u.owner]!.lost++;
+      this.units.splice(i, 1);
+    }
+    for (let i = this.buildings.length - 1; i >= 0; i--) {
+      const b = this.buildings[i]!;
+      if (b.hp > 0) continue;
+      const by = (b as { dead?: number }).dead;
+      if (by !== undefined && by !== b.owner) this.players[by]!.kills++;
+      this.players[b.owner]!.lost++;
+      this.removeBuilding(b);
+    }
+  }
+
+  private eliminate(p: Player): void {
+    p.alive = false;
+    for (let i = this.units.length - 1; i >= 0; i--) if (this.units[i]!.owner === p.id) this.units.splice(i, 1);
+    for (const b of this.buildings.filter((x) => x.owner === p.id)) this.removeBuilding(b);
+  }
+
+  /** A player is out when nothing is left that could rebuild: no buildings and no command vehicle. */
+  private judge(): void {
+    for (const p of this.players) {
+      if (!p.alive) continue;
+      const has = this.buildings.some((b) => b.owner === p.id) || this.units.some((u) => u.owner === p.id && u.kind === 'vehicle');
+      if (!has) this.eliminate(p);
+    }
+    const teams = new Set(this.players.filter((p) => p.alive).map((p) => p.team));
+    if (teams.size <= 1) { this.over = true; this.winner = teams.size ? [...teams][0]! : -1; }
+  }
+
+  /** A short number that changes whenever anything in the match does: for checking two runs are the same. */
+  hash(): string {
+    let h = 2166136261;
+    const mix = (n: number) => { h = Math.imul(h ^ (Math.round(n * 1000) | 0), 16777619) >>> 0; };
+    mix(this.tick);
+    for (const p of this.players) { mix(p.credits); mix(p.kills); mix(p.alive ? 1 : 0); }
+    for (const u of this.units) { mix(u.id); mix(u.x); mix(u.z); mix(u.hp); }
+    for (const b of this.buildings) { mix(b.id); mix(b.hp); mix(b.left); }
+    for (const o of this.ore) mix(o.amount);
+    return h.toString(16);
+  }
+}

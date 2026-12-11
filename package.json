@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "scripts": { "dev": "vite", "build": "tsc --noEmit && vite build", "typecheck": "tsc --noEmit" },
+  "scripts": { "dev": "vite", "build": "tsc --noEmit && vite build", "typecheck": "tsc --noEmit", "match-sim": "node --experimental-transform-types --no-warnings tools/match-sim.ts" },
   "dependencies": { "three": "0.150.1" },
   "devDependencies": { "@types/node": "^26.6.3", "@types/three": "0.150.2", "typescript": "^7.0.2", "vite": "^8.3.1" }
 }
