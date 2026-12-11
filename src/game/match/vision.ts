@@ -95,6 +95,12 @@ export class Vision {
     }
   }
 
+  /** How much of the ground here has been uncovered, from 0 (never seen) to 1 (explored), smooth across the border. */
+  uncovered(x: number, z: number): number {
+    const W = this.n + 1, i = Math.max(0, Math.min(this.n, Math.round(x + this.t.half))), j = Math.max(0, Math.min(this.n, Math.round(z + this.t.half)));
+    return Math.min(1, this.shades[j * W + i]! / (REMEMBERED * 0.9));
+  }
+
   /** The mesh with its colours dimmed by what is seen. Vertices must sit on whole-unit corners of the map. */
   paint(mesh: MeshData): MeshData {
     const p = mesh.positions, W = this.n + 1, out = new Float32Array(p.length);

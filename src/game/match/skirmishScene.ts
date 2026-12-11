@@ -4,7 +4,7 @@
  */
 import {
   CameraComponent, EnvironmentComponent, InstancedMeshRenderer, LightSource, MeshRenderer, RenderSystem, Scene, Transform,
-  hex, makeRandom, merge, quatYaw, setInstance,
+  hex, makeRandom, merge, quatYaw, setInstance, sphere,
 } from '@engine/index';
 import type { Entity, Handle, MeshData, Vec3 } from '@engine/index';
 import { CLIPS, frameAt } from '../art/clips';
@@ -120,6 +120,33 @@ export class SkirmishScene extends Scene {
       for (const [i, s] of match.map.rocks.entries()) { if (!vision.isExplored(s.x, s.z)) continue; const m = shapes[i % shapes.length]!; setInstance(m, m.count, [s.x, T.heightAt(s.x, s.z), s.z], quatYaw(rockSpin[i]!), [s.r, Math.min(s.r, 1.4), s.r]); m.dirty = true; }
     };
     layRocks();
+
+    // Dark clouds hang over ground you have not discovered. They drift, and thin away once your units come near.
+    const puffMesh = sphere(1, 10, 7);
+    puffMesh.colors = new Float32Array(puffMesh.positions.length);
+    for (let i = 0; i < puffMesh.positions.length; i += 3) {
+      const k = (puffMesh.positions[i + 1]! + 1) / 2;
+      puffMesh.colors.set([0.02 + 0.1 * k, 0.018 + 0.085 * k, 0.04 + 0.12 * k], i);
+    }
+    const cloudRandom = makeRandom(setup.seed + 9);
+    const puffList: { x: number; z: number; size: number; phase: number; fade: number }[] = [];
+    for (let z = -half; z < half; z += 3.2) for (let x = -half; x < half; x += 3.2) {
+      const px = x + (cloudRandom() - 0.5) * 2.4, pz = z + (cloudRandom() - 0.5) * 2.4;
+      puffList.push({ x: px, z: pz, size: 2.3 + cloudRandom() * 1.7, phase: cloudRandom() * 6.28, fade: 1 - vision.uncovered(px, pz) });
+    }
+    const puffs = many(puffMesh, puffList.length, r.createMaterial({ vertexColors: true, unlit: true, opacity: 0.92 }));
+    puffs.castShadow = false;
+    const layClouds = (time: number, dt: number) => {
+      let n = 0;
+      for (const p of puffList) {
+        const target = 1 - vision.uncovered(p.x, p.z);
+        if (p.fade !== target) p.fade += Math.sign(target - p.fade) * Math.min(Math.abs(target - p.fade), dt * 0.8);
+        if (p.fade <= 0.01) continue;
+        const sz = p.size * p.fade;
+        setInstance(puffs, n++, [p.x + Math.sin(time * 0.35 + p.phase) * 0.8, T.heightAt(p.x, p.z) + 1.5 + Math.sin(time * 0.5 + p.phase) * 0.25, p.z + Math.cos(time * 0.3 + p.phase) * 0.8], quatYaw(p.phase), [sz * 1.3, sz * 0.75, sz * 1.3]);
+      }
+      puffs.count = n; puffs.dirty = true;
+    };
     const fields = many(crystals(setup.seed), match.ore.length * 2, glow);
 
     this.world.add(this.world.create(), LightSource).desc = { kind: 'hemisphere', sky: hex(0xbfd0ff), ground: hex(0x40281c), intensity: 0.6 };
@@ -178,6 +205,7 @@ export class SkirmishScene extends Scene {
     if (import.meta.env.DEV) Object.assign(window, { reveal: () => { vision.revealAll(); repaint(); } });
     const ghosts: Shown[] = [];
     const shown = new Map<number, Shown>();
+    if (import.meta.env.DEV) Object.assign(window, { dbg: () => [...shown.entries()].map(([id, s]) => ({ id, kind: s.kind, body: this.world.get(s.body, MeshRenderer)!.visible, pos: this.world.get(s.body, Transform)!.position })) });
     const flashes = new MuzzleFlashes();
     const rounds: { fx: HeldEffect; from: { x: number; z: number }; to: { x: number; z: number }; t: number }[] = [];
     const selected = new Set<number>();
@@ -202,9 +230,10 @@ export class SkirmishScene extends Scene {
     const setVisible = (s: Shown, body: boolean, ring: boolean) => { this.world.get(s.body, MeshRenderer)!.visible = body; this.world.get(s.ring, MeshRenderer)!.visible = ring; };
     const setRing = (s: Shown, colour: number, radius: number) => { this.world.get(s.ring, MeshRenderer)!.geometry = ringFor(colour, radius); };
 
-    let lastLook = 0, paintedVersion = -1;
+    let lastLook = 0, paintedVersion = -1, lastFrame = performance.now() / 1000;
     const draw = () => {
       const now = performance.now() / 1000;
+      layClouds(now, Math.min(0.1, now - lastFrame)); lastFrame = now;
       if (now - lastLook > 0.15) {
         lastLook = now;
         if (vision.update(sources())) { repaint(); paintedVersion = -1; }
