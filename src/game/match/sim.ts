@@ -85,7 +85,7 @@ export class Match {
     this.setup = setup;
     this.map = skirmishMap(setup.seed, setup.players.length, setup.map, setup.size);
     this.ore = this.map.ore.map((o) => ({ ...o }));
-    this.ground = new BucketGround(this.map.half, [...this.map.rocks], this.map.terrain);
+    this.ground = new BucketGround(this.map.half, [...this.map.rocks, ...this.map.trees], this.map.terrain);
     this.players = setup.players.map((p, id) => ({ ...p, id, credits: setup.credits ?? START_CREDITS, alive: true, start: this.map.starts[id]!, kills: 0, lost: 0 }));
     for (const p of this.players) {
       this.addUnit(p.id, 'vehicle', p.start.x, p.start.z);
@@ -496,7 +496,11 @@ export class Match {
   }
 
   private advance(u: Unit, goal: Point, speed: number, waypoint: boolean): void {
-    const dx = goal.x - u.x, dz = goal.z - u.z, d = Math.hypot(dx, dz), step = Math.min(d, speed * TICK);
+    const dx = goal.x - u.x, dz = goal.z - u.z, d = Math.hypot(dx, dz);
+    // Uphill is slow going and downhill quick: a steep climb takes about half again as long.
+    const T = this.map.terrain, ahead = Math.min(d, 0.8) || 0.8;
+    const grade = d > 0.0001 ? (T.heightAt(u.x + (dx / d) * ahead, u.z + (dz / d) * ahead) - T.heightAt(u.x, u.z)) / ahead : 0;
+    const step = Math.min(d, speed * TICK * Math.max(0.55, Math.min(1.2, 1 - 0.5 * grade)));
     if (d > 0.0001) {
       const nx = u.x + (dx / d) * step, nz = u.z + (dz / d) * step;
       const r = UNITS[u.kind].radius, team = this.players[u.owner]!.team;

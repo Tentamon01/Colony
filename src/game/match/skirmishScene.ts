@@ -12,6 +12,7 @@ import type { Clip } from '../art/clips';
 import { factionBuilding, still } from '../art/buildings';
 import { gateSpan, WALL_DIRS, wallLink } from '../art/fences';
 import { flakWagon, motorWorks, mortar, mule, tank } from '../art/vehicles';
+import { scrub as scrubArt, trees as treeArt } from '../art/scenery';
 import { factionHq, hqBody } from '../art/factionHq';
 import { selectionRing } from '../art/structures';
 import { grime, plating, skin as skinned } from '../art/surface';
@@ -106,7 +107,7 @@ export class SkirmishScene extends Scene {
     const seen = (x: number, z: number) => vision.isVisible(x, z);
     const baseGround = groundMesh(T, setup.seed, biome);
     const groundEntity = place(vision.paint(baseGround), [0, 0, 0]);
-    const hasWater = match.map.kind !== 'open' && match.map.kind !== 'hills';
+    const hasWater = !['open', 'hills', 'ridges'].includes(match.map.kind);
     const baseWater = hasWater ? waterSheet(T) : null;
     const waterEntity = baseWater ? place(vision.paint(baseWater), [0, 0, 0], r.createMaterial({ color: biome.water, vertexColors: true, opacity: biome.opacity, roughness: 0.15, metalness: 0.1, unlit: biome.glows })) : null;
     /** Repaints the ground, water, rocks and minimap after what is seen has changed. */
@@ -114,7 +115,7 @@ export class SkirmishScene extends Scene {
       const g = this.world.get(groundEntity, MeshRenderer)!, old = g.geometry;
       g.geometry = r.createGeometry(vision.paint(baseGround)); r.release(old);
       if (waterEntity && baseWater) { const w = this.world.get(waterEntity, MeshRenderer)!, o = w.geometry; w.geometry = r.createGeometry(vision.paint(baseWater)); r.release(o); }
-      layRocks();
+      layRocks(); layScenery();
     };
     const random = makeRandom(setup.seed);
     const shapes = [0, 1, 2].map((i) => { const m = many(rock(1, setup.seed + 300 + i, rockShades), match.map.rocks.length); m.castShadow = m.receiveShadow = true; return m; });
@@ -125,6 +126,25 @@ export class SkirmishScene extends Scene {
       for (const [i, s] of match.map.rocks.entries()) { if (!vision.isExplored(s.x, s.z)) continue; const m = shapes[i % shapes.length]!; setInstance(m, m.count, [s.x, T.heightAt(s.x, s.z), s.z], quatYaw(rockSpin[i]!), [s.r, Math.min(s.r, 1.4), s.r]); m.dirty = true; }
     };
     layRocks();
+    // Woods and low growth, drawn only on ground you have discovered.
+    const treeShapes = treeArt(biome.id).map((m) => { const h = many(m, match.map.trees.length + 1); h.castShadow = true; return h; });
+    const treeLook = match.map.trees.map(() => ({ yaw: random() * 6.28, k: 0.85 + random() * 0.55 }));
+    const scrubShape = many(scrubArt(biome.id), match.map.scrub.length + 1); scrubShape.castShadow = false;
+    const scrubSpin = match.map.scrub.map(() => random() * 6.28);
+    function layScenery(): void {
+      for (const m of treeShapes) m.count = 0;
+      for (const [i, t] of match.map.trees.entries()) {
+        if (!vision.isExplored(t.x, t.z)) continue;
+        const m = treeShapes[i % treeShapes.length]!, look = treeLook[i]!, k = look.k * (t.r / 0.55);
+        setInstance(m, m.count, [t.x, T.heightAt(t.x, t.z), t.z], quatYaw(look.yaw), [k, k, k]); m.dirty = true;
+      }
+      scrubShape.count = 0;
+      for (const [i, s] of match.map.scrub.entries()) {
+        if (!vision.isExplored(s.x, s.z)) continue;
+        setInstance(scrubShape, scrubShape.count, [s.x, T.heightAt(s.x, s.z), s.z], quatYaw(scrubSpin[i]!), [s.s, s.s, s.s]); scrubShape.dirty = true;
+      }
+    }
+    layScenery();
 
     // Dark clouds hang over ground you have not discovered. They drift, and thin away once your units come near.
     const puffMesh = sphere(1, 10, 7);
@@ -437,13 +457,22 @@ export class SkirmishScene extends Scene {
       const lctx = landImage.getContext('2d')!, img = lctx.createImageData(T.n, T.n);
       for (let j = 0; j < T.n; j++) for (let i = 0; i < T.n; i++) {
         const c = j * T.n + i, h = T.heightAt(i - half + 0.5, j - half + 0.5);
-        const rgb = T.wet[c] === 1 ? [30, 78, 104] : T.wet[c] === 2 ? [90, 150, 150] : T.solid[c] ? [92, 78, 70] : h > 1 ? [92, 70, 50] : [58, 42, 30];
+        const lift = Math.max(0, Math.min(1, (h + 0.2) / 4));
+        const rgb = T.wet[c] === 1 ? [30, 78, 104] : T.wet[c] === 2 ? [90, 150, 150] : T.solid[c] ? [96, 82, 74] : [48 + lift * 60, 36 + lift * 46, 26 + lift * 32];
         img.data.set([...rgb, 255], c * 4);
       }
+      // Woods show as dark green.
+      for (const t of match.map.trees) { const c = Math.floor(t.z + half) * T.n + Math.floor(t.x + half); img.data.set([30, 62, 34, 255], c * 4); }
       lctx.putImageData(img, 0, 0);
     }
     let fogShown = -1;
+    // The map is drawn turned a quarter of a turn, as a diamond, the way the camera sees it: up on the minimap is up on the screen.
+    const W = minimap.width;
+    const flat = (mx: number, my: number) => [0.5 * mx - 0.5 * my + W / 2, 0.5 * mx + 0.5 * my] as const;
     const paintMinimap = () => {
+      mctx.setTransform(1, 0, 0, 1, 0, 0);
+      mctx.clearRect(0, 0, W, minimap.height);
+      mctx.setTransform(0.5, 0.5, -0.5, 0.5, W / 2, 0);
       mctx.drawImage(landImage, 0, 0, minimap.width, minimap.height);
       mctx.fillStyle = '#e8c860';
       for (const o of match.ore) if (o.amount > 0) { const [x, y] = toMap(o.x, o.z); mctx.fillRect(x - 1, y - 1, 3, 3); }
@@ -463,12 +492,16 @@ export class SkirmishScene extends Scene {
         fctx.putImageData(img, 0, 0);
       }
       mctx.drawImage(fogImage, 0, 0, minimap.width, minimap.height);
-      const [cx, cy] = toMap(camera.centre.x, camera.centre.z);
+      mctx.setTransform(1, 0, 0, 1, 0, 0);
+      const [cx, cy] = flat(...toMap(camera.centre.x, camera.centre.z));
       mctx.strokeStyle = '#fff'; mctx.strokeRect(cx - 14, cy - 10, 28, 20);
     };
     const jump = (e: MouseEvent) => {
       const b = minimap.getBoundingClientRect();
-      camera.look(((e.clientX - b.left) / b.width) * 2 * half - half, ((e.clientY - b.top) / b.height) * 2 * half - half);
+      const px = ((e.clientX - b.left) / b.width) * W - W / 2, py = ((e.clientY - b.top) / b.height) * minimap.height;
+      // Undo the quarter turn: back to the square the map was drawn on.
+      const mx = py + px, my = py - px;
+      camera.look((mx / W) * 2 * half - half, (my / minimap.height) * 2 * half - half);
     };
     minimap.addEventListener('mousedown', (e) => { jump(e); const move = (ev: MouseEvent) => jump(ev); const up = () => { removeEventListener('mousemove', move); removeEventListener('mouseup', up); }; addEventListener('mousemove', move); addEventListener('mouseup', up); });
 
