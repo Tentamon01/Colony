@@ -20,8 +20,6 @@ import { weather } from '../art/weather';
 import { CameraSystem } from '../cameraSystem';
 import { clearEffects, holdEffect, playEffect, shotEffect } from '../effects';
 import type { HeldEffect } from '../effects';
-import { Fog } from '../fog';
-import { fogTiles } from '../fogTiles';
 import { MuzzleFlashes } from '../muzzle';
 import type { Profile } from '../profile';
 import { puppet, wear } from '../puppet';
@@ -29,6 +27,7 @@ import type { Puppet } from '../puppet';
 import { sfx } from '../sound';
 import { Commander } from './ai';
 import { biomeOf } from './biomes';
+import { Vision } from './vision';
 import { groundMesh, waterSheet } from './groundMesh';
 import { BUILDINGS, UNITS } from './data';
 import type { BuildingKind, FactionId, UnitKind } from './data';
@@ -41,12 +40,13 @@ const ACCENT: Record<FactionId, number> = { amber: 0xe09a2c, teal: 0x2fb5a6, vio
 /** Who is who: your colour first, then one for each rival. Allies share a faction look but not a colour. */
 const COLOURS = [0x4aa3ff, 0xff5252, 0x5ee07a, 0xffd24a, 0xe070ff, 0xff9a3c, 0x40e0d0, 0xf0f0f0];
 const SLOT: Partial<Record<UnitKind, number>> = { trooper: 0, heavy: 3 };
-const BUILD_KINDS: BuildingKind[] = ['power', 'refinery', 'barracks', 'turret'];
+const BUILD_KINDS: BuildingKind[] = ['power', 'refinery', 'barracks'];
+const DEFEND_KINDS: BuildingKind[] = ['turret'];
 const TRAIN_KINDS: UnitKind[] = ['trooper', 'heavy', 'harvester'];
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const el = (id: string) => document.querySelector<HTMLElement>(id)!;
 
-interface Shown { body: Entity; ring: Entity; building: boolean; owner: number; kind: string; x: number; z: number; since: number; last: number; round: number }
+interface Shown { body: Entity; ring: Entity; known: boolean; building: boolean; owner: number; kind: string; x: number; z: number; since: number; last: number; round: number }
 
 export class SkirmishScene extends Scene {
   constructor(private readonly profile: Profile, private readonly choice: SkirmishChoice) { super(); }
@@ -88,12 +88,38 @@ export class SkirmishScene extends Scene {
     const T = match.map.terrain;
     /** Where something stands: on the ground, or just above the water. */
     const up = (x: number, z: number) => T.standAt(x, z);
-    place(groundMesh(T, setup.seed, biome), [0, 0, 0]);
-    if (match.map.kind === 'open') place(pebbles(half, shades, 5000), [0, 0, 0]);
-    if (match.map.kind !== 'open' && match.map.kind !== 'hills') place(waterSheet(T), [0, 0, 0], r.createMaterial({ color: biome.water, opacity: biome.opacity, roughness: 0.15, metalness: 0.1, unlit: biome.glows }));
+    const friendly = (owner: number) => match.players[owner]!.team === myTeam;
+    /** Where your side's eyes are: every unit and finished building of your team. */
+    const sources = () => {
+      const out: { x: number; z: number; r: number }[] = [];
+      for (const u of match.units) if (friendly(u.owner)) out.push({ x: u.x, z: u.z, r: UNITS[u.kind].sight });
+      for (const b of match.buildings) if (friendly(b.owner) && b.left <= 0) out.push({ x: b.x, z: b.z, r: BUILDINGS[b.kind].sight });
+      return out;
+    };
+    const vision = new Vision(T);
+    vision.update(sources());
+    const seen = (x: number, z: number) => vision.isVisible(x, z);
+    const baseGround = groundMesh(T, setup.seed, biome);
+    const groundEntity = place(vision.paint(baseGround), [0, 0, 0]);
+    const hasWater = match.map.kind !== 'open' && match.map.kind !== 'hills';
+    const baseWater = hasWater ? waterSheet(T) : null;
+    const waterEntity = baseWater ? place(vision.paint(baseWater), [0, 0, 0], r.createMaterial({ color: biome.water, vertexColors: true, opacity: biome.opacity, roughness: 0.15, metalness: 0.1, unlit: biome.glows })) : null;
+    /** Repaints the ground, water, rocks and minimap after what is seen has changed. */
+    const repaint = () => {
+      const g = this.world.get(groundEntity, MeshRenderer)!, old = g.geometry;
+      g.geometry = r.createGeometry(vision.paint(baseGround)); r.release(old);
+      if (waterEntity && baseWater) { const w = this.world.get(waterEntity, MeshRenderer)!, o = w.geometry; w.geometry = r.createGeometry(vision.paint(baseWater)); r.release(o); }
+      layRocks();
+    };
     const random = makeRandom(setup.seed);
     const shapes = [0, 1, 2].map((i) => { const m = many(rock(1, setup.seed + 300 + i, rockShades), match.map.rocks.length); m.castShadow = m.receiveShadow = true; return m; });
-    for (const [i, s] of match.map.rocks.entries()) { const m = shapes[i % shapes.length]!; setInstance(m, m.count, [s.x, T.heightAt(s.x, s.z), s.z], quatYaw(random() * 6), [s.r, Math.min(s.r, 1.4), s.r]); }
+    const rockSpin = match.map.rocks.map(() => random() * 6);
+    /** Stones show only on ground you have discovered. */
+    const layRocks = () => {
+      for (const m of shapes) m.count = 0;
+      for (const [i, s] of match.map.rocks.entries()) { if (!vision.isExplored(s.x, s.z)) continue; const m = shapes[i % shapes.length]!; setInstance(m, m.count, [s.x, T.heightAt(s.x, s.z), s.z], quatYaw(rockSpin[i]!), [s.r, Math.min(s.r, 1.4), s.r]); m.dirty = true; }
+    };
+    layRocks();
     const fields = many(crystals(setup.seed), match.ore.length * 2, glow);
 
     this.world.add(this.world.create(), LightSource).desc = { kind: 'hemisphere', sky: hex(0xbfd0ff), ground: hex(0x40281c), intensity: 0.6 };
@@ -149,9 +175,8 @@ export class SkirmishScene extends Scene {
     };
 
     // ---- the picture of the match -------------------------------------------------------------------------------
-    const fog = new Fog(half);
-    if (import.meta.env.DEV) Object.assign(window, { reveal: () => fog.reveal(0, 0, half * 2) });
-    const paintFog = fogTiles(this.world, r, fog, 3.4, -1.2);
+    if (import.meta.env.DEV) Object.assign(window, { reveal: () => { vision.revealAll(); repaint(); } });
+    const ghosts: Shown[] = [];
     const shown = new Map<number, Shown>();
     const flashes = new MuzzleFlashes();
     const rounds: { fx: HeldEffect; from: { x: number; z: number }; to: { x: number; z: number }; t: number }[] = [];
@@ -164,40 +189,39 @@ export class SkirmishScene extends Scene {
     const ghost = placeG(ringFor(0x7cf0a0, 1), [0, 0.15, 0], glow);
     this.world.get(ghost, MeshRenderer)!.visible = false;
 
-    const sources = (): { x: number; z: number; r: number }[] => {
-      const out: { x: number; z: number; r: number }[] = [];
-      for (const u of match.units) if (match.players[u.owner]!.team === myTeam) out.push({ x: u.x, z: u.z, r: UNITS[u.kind].sight });
-      for (const b of match.buildings) if (match.players[b.owner]!.team === myTeam && b.left <= 0) out.push({ x: b.x, z: b.z, r: BUILDINGS[b.kind].sight });
-      return out;
-    };
-    let eyes = sources();
-    const seen = (x: number, z: number) => eyes.some((e) => Math.hypot(e.x - x, e.z - z) <= e.r);
-    const friendly = (owner: number) => match.players[owner]!.team === myTeam;
-
     const spawn = (e: Unit | Building, building: boolean): Shown => {
       const faction = match.players[e.owner]!.faction;
       const look = building ? (() => { const l = buildingOf(faction, e.kind as BuildingKind); return { geometry: l.geometry, material: l.material }; })() : (() => { const l = unitOf(faction, e.kind as UnitKind); return { geometry: l.p.idle[0]!, material: l.material }; })();
       const body = placeG(look.geometry, [e.x, up(e.x, e.z), e.z], look.material);
       const radius = building ? BUILDINGS[e.kind as BuildingKind].radius + 0.4 : Math.max(0.6, UNITS[e.kind as UnitKind].radius + 0.25);
       const ring = placeG(ringFor(COLOURS[e.owner % COLOURS.length]!, Math.round(radius * 4) / 4), [e.x, up(e.x, e.z) + 0.1, e.z], glow);
-      const s: Shown = { body, ring, building, owner: e.owner, kind: e.kind, x: e.x, z: e.z, since: performance.now(), last: 0, round: 0 };
+      const s: Shown = { body, ring, known: false, building, owner: e.owner, kind: e.kind, x: e.x, z: e.z, since: performance.now(), last: 0, round: 0 };
       shown.set(e.id, s);
       return s;
     };
-    const setVisible = (s: Shown, on: boolean) => { this.world.get(s.body, MeshRenderer)!.visible = on; this.world.get(s.ring, MeshRenderer)!.visible = on; };
+    const setVisible = (s: Shown, body: boolean, ring: boolean) => { this.world.get(s.body, MeshRenderer)!.visible = body; this.world.get(s.ring, MeshRenderer)!.visible = ring; };
     const setRing = (s: Shown, colour: number, radius: number) => { this.world.get(s.ring, MeshRenderer)!.geometry = ringFor(colour, radius); };
 
+    let lastLook = 0, paintedVersion = -1;
     const draw = () => {
       const now = performance.now() / 1000;
-      eyes = sources();
-      for (const s of eyes) fog.reveal(s.x, s.z, s.r);
-      paintFog();
+      if (now - lastLook > 0.15) {
+        lastLook = now;
+        if (vision.update(sources())) { repaint(); paintedVersion = -1; }
+      }
+      // A remembered enemy building stays until you look at the spot again.
+      for (let i = ghosts.length - 1; i >= 0; i--) {
+        const g = ghosts[i]!;
+        if (seen(g.x, g.z)) { this.world.destroy(g.body); this.world.destroy(g.ring); ghosts.splice(i, 1); }
+      }
       const live = new Set<number>();
       const each = (e: Unit | Building, building: boolean) => {
         live.add(e.id);
         const s = shown.get(e.id) ?? spawn(e, building);
-        const visible = friendly(e.owner) || seen(e.x, e.z);
-        setVisible(s, visible);
+        const sighted = friendly(e.owner) || seen(e.x, e.z);
+        if (building && sighted) s.known = true;
+        const visible = sighted;
+        setVisible(s, sighted || (building && s.known), sighted);
         const body = this.world.get(s.body, Transform)!, ring = this.world.get(s.ring, Transform)!;
         const faction = match.players[e.owner]!.faction;
         if (building) {
@@ -236,6 +260,8 @@ export class SkirmishScene extends Scene {
       for (const b of match.buildings) each(b, true);
       for (const [id, s] of shown) {
         if (live.has(id)) continue;
+        // An enemy building that fell out of your sight stays on the map as you remember it.
+        if (s.building && !friendly(s.owner) && s.known && !seen(s.x, s.z)) { setVisible(s, true, false); ghosts.push(s); shown.delete(id); continue; }
         // Gone: a blast where it stood, if anyone could see.
         if (friendly(s.owner) || seen(s.x, s.z)) playEffect(s.building ? 'boom_large' : 'boom_small', [s.x, up(s.x, s.z) + 0.3, s.z], 0, s.building ? 2 : 0.9);
         this.world.destroy(s.body); this.world.destroy(s.ring); shown.delete(id); selected.delete(id);
@@ -250,16 +276,28 @@ export class SkirmishScene extends Scene {
       }
       // Ore fields shrink as they are dug out.
       fields.count = 0;
-      for (const o of match.ore) if (o.amount > 0) setInstance(fields, fields.count, [o.x, T.heightAt(o.x, o.z), o.z], quatYaw(0), [1.4, 1.4 * (0.4 + 0.6 * Math.min(1, o.amount / 3000)), 1.4]);
+      for (const o of match.ore) if (o.amount > 0 && vision.isExplored(o.x, o.z)) setInstance(fields, fields.count, [o.x, T.heightAt(o.x, o.z), o.z], quatYaw(0), [1.4, 1.4 * (0.4 + 0.6 * Math.min(1, o.amount / 3000)), 1.4]);
       fields.dirty = true;
     };
 
     // ---- the side panel -----------------------------------------------------------------------------------------
-    const panel = el('#panel'), buildTab = el('#tab-structures'), trainTab = el('#tab-units');
+    const panel = el('#panel'), buildTab = el('#tab-structures'), defendTab = el('#tab-defences'), trainTab = el('#tab-units');
     panel.hidden = false;
-    for (const id of ['#tabs', '#tab-defences', '#tab-upgrades', '#tab-intel', '#playSurvivor', '#hqSkin']) el(id).hidden = true;
+    for (const id of ['#tab-upgrades', '#tab-intel', '#playSurvivor', '#playSkirmish', '#hqSkin']) el(id).hidden = true;
     panel.querySelector<HTMLElement>('footer')!.hidden = true;
-    buildTab.hidden = false; trainTab.hidden = false;
+    // The same tab buttons as in your base, with only the sections a match uses.
+    const tabs = el('#tabs'), tabButtons = [...tabs.querySelectorAll<HTMLButtonElement>('button')];
+    tabs.hidden = false; tabs.style.gridTemplateColumns = 'repeat(3, 1fr)';
+    const sections: Record<string, HTMLElement> = { structures: buildTab, defences: defendTab, units: trainTab };
+    const showTab = (name: string) => {
+      for (const b of tabButtons) b.classList.toggle('on', b.dataset.tab === name);
+      for (const [key, section] of Object.entries(sections)) section.hidden = key !== name;
+    };
+    for (const b of tabButtons) {
+      if (!sections[b.dataset.tab!]) { b.hidden = true; continue; }
+      b.addEventListener('click', () => { showTab(b.dataset.tab!); b.blur(); canvas.focus(); });
+    }
+    showTab('structures');
     document.body.classList.add('playing');
     const status = el('#status'), deploy = el('#deploy'), alert = el('#alert'), overlay = el('#overlay'), who = el('#who');
     const tell = (text: string) => { alert.textContent = text; setTimeout(() => { if (alert.textContent === text) alert.textContent = ''; }, 2500); };
@@ -271,8 +309,8 @@ export class SkirmishScene extends Scene {
       to.append(b); cards.set(key, b);
     };
     const canvas = document.querySelector<HTMLCanvasElement>('#game')!;
-    buildTab.replaceChildren(); trainTab.replaceChildren();
-    for (const kind of BUILD_KINDS) makeCard(buildTab, kind, BUILDINGS[kind].name, BUILDINGS[kind].cost, () => {
+    buildTab.replaceChildren(); defendTab.replaceChildren(); trainTab.replaceChildren();
+    for (const kind of [...BUILD_KINDS, ...DEFEND_KINDS]) makeCard(DEFEND_KINDS.includes(kind) ? defendTab : buildTab, kind, BUILDINGS[kind].name, BUILDINGS[kind].cost, () => {
       if (match.players[me]!.credits < BUILDINGS[kind].cost) { tell('Not enough credits.'); return; }
       if (!match.buildings.some((b) => b.owner === me)) { tell('Deploy your command vehicle first.'); return; }
       placing = kind; selected.clear(); selectedBuilding = null; tell(`Place the ${BUILDINGS[kind].name}: click the ground, Esc cancels.`);
@@ -286,7 +324,7 @@ export class SkirmishScene extends Scene {
     });
 
     const minimap = el('#minimap') as HTMLCanvasElement, mctx = minimap.getContext('2d')!;
-    const fogImage = document.createElement('canvas'); fogImage.width = fog.size; fogImage.height = fog.size;
+    const fogImage = document.createElement('canvas'); fogImage.width = T.n; fogImage.height = T.n;
     const fctx = fogImage.getContext('2d')!;
     const toMap = (x: number, z: number) => [((x + half) / (2 * half)) * minimap.width, ((z + half) / (2 * half)) * minimap.height] as const;
     // The lay of the land, painted once: water, fords, cliffs, high ground.
@@ -305,6 +343,7 @@ export class SkirmishScene extends Scene {
       mctx.drawImage(landImage, 0, 0, minimap.width, minimap.height);
       mctx.fillStyle = '#e8c860';
       for (const o of match.ore) if (o.amount > 0) { const [x, y] = toMap(o.x, o.z); mctx.fillRect(x - 1, y - 1, 3, 3); }
+      for (const g of ghosts) { const [x, y] = toMap(g.x, g.z); mctx.fillStyle = `#${COLOURS[g.owner % COLOURS.length]!.toString(16).padStart(6, '0')}`; mctx.globalAlpha = 0.6; mctx.fillRect(x - 3, y - 3, 6, 6); mctx.globalAlpha = 1; }
       for (const b of match.buildings) {
         if (!friendly(b.owner) && !seen(b.x, b.z)) continue;
         const [x, y] = toMap(b.x, b.z); mctx.fillStyle = `#${COLOURS[b.owner % COLOURS.length]!.toString(16).padStart(6, '0')}`; mctx.fillRect(x - 3, y - 3, 6, 6);
@@ -313,10 +352,10 @@ export class SkirmishScene extends Scene {
         if (!friendly(u.owner) && !seen(u.x, u.z)) continue;
         const [x, y] = toMap(u.x, u.z); mctx.fillStyle = `#${COLOURS[u.owner % COLOURS.length]!.toString(16).padStart(6, '0')}`; mctx.fillRect(x - 1, y - 1, 2, 2);
       }
-      if (fogShown !== fog.version) {
-        fogShown = fog.version;
-        const img = fctx.createImageData(fog.size, fog.size);
-        fog.seen.forEach((v, i) => { img.data[i * 4 + 3] = v ? 0 : 255; });
+      if (fogShown !== vision.version) {
+        fogShown = vision.version;
+        const img = fctx.createImageData(T.n, T.n);
+        for (let i = 0; i < vision.explored.length; i++) img.data[i * 4 + 3] = !vision.explored[i] ? 255 : vision.visible[i] ? 0 : 120;
         fctx.putImageData(img, 0, 0);
       }
       mctx.drawImage(fogImage, 0, 0, minimap.width, minimap.height);

@@ -46,6 +46,7 @@ initSound(setup || skirmish ? 'combat' : 'base', profile.faction.id);
 if (skirmish) {
   el('#hud').hidden = false;
   skinHud(profile.faction);
+  decorate(document);
   await engine.scenes.goto(new SkirmishScene(profile, skirmish));
 } else if (setup) {
   el('#hud').hidden = true;
