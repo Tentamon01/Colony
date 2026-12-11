@@ -364,7 +364,9 @@ export class SkirmishScene extends Scene {
           if (building && (BUILDINGS[(e as Building).kind] as BuildingSpec).wall && !hurt) return;
           const high = building ? Math.max(1.6, BUILDINGS[(e as Building).kind].radius * 1.4 + 0.6) : 1.4;
           const at = r.project([e.x, up(e.x, e.z) + high, e.z]);
-          if (!at.visible) return;
+          // Off the edge of the view the bar would float over the side panel, so leave it out.
+          const half = (building ? 34 + BUILDINGS[(e as Building).kind].radius * 14 : 28) / 2;
+          if (!at.visible || at.x - half < 0 || at.x + half > box.width || at.y < 0 || at.y > box.height) return;
           let el = bars[n];
           if (!el) {
             el = document.createElement('div');
