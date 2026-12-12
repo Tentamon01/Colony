@@ -14,6 +14,7 @@ import { gateSpan, WALL_DIRS, wallLink } from '../art/fences';
 import { flakWagon, motorWorks, mortar, mule, tank } from '../art/vehicles';
 import { scrub as scrubArt, trees as treeArt } from '../art/scenery';
 import { airfield, bomber, gunship, skyhook } from '../art/aircraft';
+import { craftedBuilding, craftedMesh, hasCrafted } from '../art/crafted';
 import { drum } from '../art/shapes';
 import { factionHq, hqBody } from '../art/factionHq';
 import { selectionRing } from '../art/structures';
@@ -221,7 +222,9 @@ export class SkirmishScene extends Scene {
       let look = buildingLook.get(key);
       if (!look) {
         const accent = ACCENT[faction];
-        if (kind === 'airfield') look = { geometry: r.createGeometry(skinned(weather(airfield(faction, accent), 13, 0.4))), material: plated };
+        const made = hasCrafted(faction, kind) ? craftedBuilding(faction, kind, accent) : undefined;
+        if (made) look = { geometry: r.createGeometry(made), material: grimy };
+        else if (kind === 'airfield') look = { geometry: r.createGeometry(skinned(weather(airfield(faction, accent), 13, 0.4))), material: plated };
         else if (kind === 'motorWorks') look = { geometry: r.createGeometry(skinned(weather(motorWorks(faction, accent), 11, 0.4))), material: plated };
         else if (kind === 'hq') {
           const hq = factionHq(faction, accent, 0);
@@ -245,6 +248,7 @@ export class SkirmishScene extends Scene {
       if (!look) {
         const accent = ACCENT[faction], slot = SLOT[kind] ?? 0;
         if (kind === 'harvester') look = { p: puppet(r, (pose) => oreHauler(accent, pose)), material: plated };
+        else if (hasCrafted(faction, kind)) look = { p: puppet(r, (pose) => craftedMesh(faction, kind, accent, pose, kind !== 'gunship' && kind !== 'bomber' && kind !== 'skyhook')!), material: grimy };
         else if (VEHICLE_ART[kind]) { const g = r.createGeometry(skinned(weather(VEHICLE_ART[kind]!(faction, accent), 12 + slot, 0.35))); look = { p: { idle: [g], walk: [g], attack: [g], walkAttack: [g], death: [g] } as unknown as Puppet, material: plated }; }
         else if (kind === 'vehicle') { const g = r.createGeometry(commandTruck(accent)); look = { p: { idle: [g], walk: [g], attack: [g], walkAttack: [g], death: [g] } as unknown as Puppet, material: plated }; }
         else look = { p: puppet(r, (pose) => unitMesh(faction, slot, accent, pose, 3)), material: smoothMeshes.has(unitMesh(faction, slot, accent, undefined, 3)) ? grimy : plated };

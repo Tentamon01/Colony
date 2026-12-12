@@ -1,6 +1,7 @@
 import { skinHud, wearFaction } from './hudSkin';
 import { preloadUnits } from './art/smoothUnits';
 import { preloadSmooth } from './art/smoothModels';
+import { preloadCrafted } from './art/crafted';
 import { Engine } from '@engine/index';
 import { ColonyScene } from './colonyScene';
 import { firstLaunch } from './firstLaunch';
@@ -26,7 +27,7 @@ document.addEventListener('contextmenu', (e) => e.preventDefault());
 const engine = new Engine({ canvas, renderer: new PixelRenderer() });
 engine.start();
 // Units made in Blender are fetched before any scene needs them.
-await Promise.all([preloadUnits(), preloadSmooth()]);
+await Promise.all([preloadUnits(), preloadSmooth(), preloadCrafted()]);
 if (import.meta.env.DEV) Object.assign(window, { engine });
 
 let profile = loadProfile();
