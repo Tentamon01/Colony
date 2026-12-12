@@ -13,6 +13,8 @@ import { factionBuilding, still } from '../art/buildings';
 import { gateSpan, WALL_DIRS, wallLink } from '../art/fences';
 import { flakWagon, motorWorks, mortar, mule, tank } from '../art/vehicles';
 import { scrub as scrubArt, trees as treeArt } from '../art/scenery';
+import { airfield, bomber, gunship, skyhook } from '../art/aircraft';
+import { drum } from '../art/shapes';
 import { factionHq, hqBody } from '../art/factionHq';
 import { selectionRing } from '../art/structures';
 import { grime, plating, skin as skinned } from '../art/surface';
@@ -33,7 +35,7 @@ import { biomeOf } from './biomes';
 import { Vision } from './vision';
 import { groundMesh, waterSheet } from './groundMesh';
 import { BUILDINGS, UNITS } from './data';
-import { isGate, isWall } from './data';
+import { ammoOf, flies, isGate, isWall } from './data';
 import type { BuildingSpec } from './data';
 import type { BuildingKind, FactionId, UnitKind } from './data';
 import type { SkirmishChoice } from './skirmishSetup';
@@ -45,10 +47,12 @@ const ACCENT: Record<FactionId, number> = { amber: 0xe09a2c, teal: 0x2fb5a6, vio
 /** Who is who: your colour first, then one for each rival. Allies share a faction look but not a colour. */
 const COLOURS = [0x4aa3ff, 0xff5252, 0x5ee07a, 0xffd24a, 0xe070ff, 0xff9a3c, 0x40e0d0, 0xf0f0f0];
 const SLOT: Partial<Record<UnitKind, number>> = { trooper: 0, heavy: 3 };
-const BUILD_KINDS: BuildingKind[] = ['power', 'refinery', 'barracks', 'motorWorks'];
+const BUILD_KINDS: BuildingKind[] = ['power', 'refinery', 'barracks', 'motorWorks', 'airfield'];
 const DEFEND_KINDS: BuildingKind[] = ['turret', 'tower', 'flak', 'wall', 'gate'];
-const TRAIN_KINDS: UnitKind[] = ['trooper', 'heavy', 'harvester', 'tank', 'mortar', 'flakWagon', 'mule'];
-const VEHICLE_ART: Partial<Record<UnitKind, (faction: string, accent: number) => MeshData>> = { tank, mortar, flakWagon, mule };
+const TRAIN_KINDS: UnitKind[] = ['trooper', 'heavy', 'harvester', 'tank', 'mortar', 'flakWagon', 'mule', 'gunship', 'bomber', 'skyhook'];
+/** How high aircraft fly above the ground they are over. */
+const ALTITUDE = 4.2;
+const VEHICLE_ART: Partial<Record<UnitKind, (faction: string, accent: number) => MeshData>> = { tank, mortar, flakWagon, mule, gunship, bomber, skyhook };
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const el = (id: string) => document.querySelector<HTMLElement>(id)!;
 
@@ -94,6 +98,8 @@ export class SkirmishScene extends Scene {
     const T = match.map.terrain;
     /** Where something stands: on the ground, or just above the water. */
     const up = (x: number, z: number) => T.standAt(x, z);
+    /** How far above the ground an aircraft in the air is drawn; on a pad it is on the ground. */
+    const alt = (u: Unit) => (flies(u.kind) && !u.landed ? ALTITUDE : 0);
     const friendly = (owner: number) => match.players[owner]!.team === myTeam;
     /** Where your side's eyes are: every unit and finished building of your team. */
     const sources = () => {
@@ -215,7 +221,8 @@ export class SkirmishScene extends Scene {
       let look = buildingLook.get(key);
       if (!look) {
         const accent = ACCENT[faction];
-        if (kind === 'motorWorks') look = { geometry: r.createGeometry(skinned(weather(motorWorks(faction, accent), 11, 0.4))), material: plated };
+        if (kind === 'airfield') look = { geometry: r.createGeometry(skinned(weather(airfield(faction, accent), 13, 0.4))), material: plated };
+        else if (kind === 'motorWorks') look = { geometry: r.createGeometry(skinned(weather(motorWorks(faction, accent), 11, 0.4))), material: plated };
         else if (kind === 'hq') {
           const hq = factionHq(faction, accent, 0);
           look = { geometry: r.createGeometry(merge([hqBody(hq, 5, 0.3), hq.glow])), material: hq.smooth ? grimy : plated };
@@ -252,6 +259,8 @@ export class SkirmishScene extends Scene {
     const shown = new Map<number, Shown>();
     if (import.meta.env.DEV) Object.assign(window, { dbg: () => [...shown.entries()].map(([id, s]) => ({ id, kind: s.kind, body: this.world.get(s.body, MeshRenderer)!.visible, pos: this.world.get(s.body, Transform)!.position })) });
     const bars: HTMLDivElement[] = [];
+    /** A dark patch on the ground under each aircraft in the air. */
+    const shadows = many(drum(0x14110e, 0.9, 0.9, 0.03, 0, 0, 0, 12), 96); shadows.castShadow = false;
     const flashes = new MuzzleFlashes();
     const rounds: { fx: HeldEffect; from: { x: number; z: number }; to: { x: number; z: number }; t: number }[] = [];
     const selected = new Set<number>();
@@ -340,8 +349,9 @@ export class SkirmishScene extends Scene {
           const clip: Clip = moved ? (firing ? 'walkAttack' : 'walk') : firing ? 'attack' : 'idle';
           const look = unitOf(faction, u.kind);
           wear(this.world, s.body, look.p, clip, now + u.id * 0.37);
-          body.position = [u.x, up(u.x, u.z), u.z]; body.rotation = quatYaw(u.facing); body.teleported = true;
+          body.position = [u.x, up(u.x, u.z) + alt(u) + (alt(u) ? Math.sin(now * 2.2 + u.id) * 0.12 : 0), u.z]; body.rotation = quatYaw(u.facing); body.teleported = true;
           ring.position = [u.x, up(u.x, u.z) + 0.1, u.z]; ring.teleported = true;
+          if (alt(u) && visible && shadows.count < 96) { const k = UNITS[u.kind].radius * 1.1; setInstance(shadows, shadows.count, [u.x + 0.4, up(u.x, u.z) + 0.06, u.z + 0.4], quatYaw(0), [k, 1, k]); }
           if (visible) setRing(s, selected.has(u.id) ? 0xffffff : COLOURS[u.owner % COLOURS.length]!, selected.has(u.id) ? 0.95 : 0.6);
           if (u.aim && visible && now - s.last > 0.5) {
             s.last = now;
@@ -352,7 +362,9 @@ export class SkirmishScene extends Scene {
           s.x = u.x; s.z = u.z;
         }
       };
+      shadows.count = 0;
       for (const u of match.units) each(u, false);
+      shadows.dirty = true;
       for (const b of match.buildings) each(b, true);
       // Health bars above anything hurt or selected, while you can see it.
       {
@@ -362,7 +374,7 @@ export class SkirmishScene extends Scene {
           const hurt = e.hp < e.maxHp, chosen = building ? selectedBuilding === e.id : selected.has(e.id);
           if ((!hurt && !chosen) || !(friendly(e.owner) || seen(e.x, e.z))) return;
           if (building && (BUILDINGS[(e as Building).kind] as BuildingSpec).wall && !hurt) return;
-          const high = building ? Math.max(1.6, BUILDINGS[(e as Building).kind].radius * 1.4 + 0.6) : 1.4;
+          const high = building ? Math.max(1.6, BUILDINGS[(e as Building).kind].radius * 1.4 + 0.6) : 1.4 + alt(e as Unit);
           const at = r.project([e.x, up(e.x, e.z) + high, e.z]);
           // Off the edge of the view the bar would float over the side panel, so leave it out.
           const half = (building ? 34 + BUILDINGS[(e as Building).kind].radius * 14 : 28) / 2;
@@ -509,7 +521,7 @@ export class SkirmishScene extends Scene {
 
     const orders = el('#orders');
     orders.hidden = false;
-    orders.replaceChildren(...([['Stop', () => send({ t: 'stop', units: [...selected] })], ['Unload', () => { for (const id of selected) if (match.unit(id)?.cargo?.length) send({ t: 'unload', transport: id }); }], ['Lock gate', () => { if (selectedBuilding !== null) send({ t: 'lock', building: selectedBuilding }); }], ['Sell', () => { if (selectedBuilding !== null) send({ t: 'sell', building: selectedBuilding }); }]] as [string, () => void][]).map(([text, run]) => {
+    orders.replaceChildren(...([['Stop', () => send({ t: 'stop', units: [...selected] })], ['Unload', () => { for (const id of selected) if (match.unit(id)?.cargo?.length) send({ t: 'unload', transport: id }); }], ['Rearm', () => { const ids = [...selected].filter((id) => ammoOf(match.unit(id)?.kind ?? 'vehicle')); if (ids.length) send({ t: 'rearm', units: ids }); }], ['Lock gate', () => { if (selectedBuilding !== null) send({ t: 'lock', building: selectedBuilding }); }], ['Sell', () => { if (selectedBuilding !== null) send({ t: 'sell', building: selectedBuilding }); }]] as [string, () => void][]).map(([text, run]) => {
       const b = Object.assign(document.createElement('button'), { type: 'button', textContent: text });
       b.addEventListener('click', () => { run(); b.blur(); canvas.focus(); });
       return b;
@@ -533,7 +545,7 @@ export class SkirmishScene extends Scene {
       let best: { id: number; owner: number; building: boolean } | null = null, bd = 20;
       for (const u of match.units) {
         if (!friendly(u.owner) && !seen(u.x, u.z)) continue;
-        const at = r.project([u.x, up(u.x, u.z) + 0.6, u.z]), d = Math.hypot(at.x - x, at.y - y);
+        const at = r.project([u.x, up(u.x, u.z) + 0.6 + alt(u), u.z]), d = Math.hypot(at.x - x, at.y - y);
         if (d < bd) { bd = d; best = { id: u.id, owner: u.owner, building: false }; }
       }
       if (best) return best;
@@ -602,7 +614,7 @@ export class SkirmishScene extends Scene {
             send({ t: 'move', units: [...selected], x: g.x, z: g.z, attack: true }); attackMove = false;
           } else {
             selected.clear(); selectedBuilding = null;
-            if (dragged) for (const u of mine()) { const at = r.project([u.x, up(u.x, u.z) + 0.6, u.z]); if (at.x >= left && at.x <= left + w && at.y >= top && at.y <= top + h) selected.add(u.id); }
+            if (dragged) for (const u of mine()) { const at = r.project([u.x, up(u.x, u.z) + 0.6 + alt(u), u.z]); if (at.x >= left && at.x <= left + w && at.y >= top && at.y <= top + h) selected.add(u.id); }
             else { const hit = pick(p.x, p.y); if (hit && friendly(hit.owner)) { if (hit.building) { if (hit.owner === me) selectedBuilding = hit.id; } else if (hit.owner === me) selected.add(hit.id); } }
           }
           from = null; boxEl.hidden = true;
@@ -613,7 +625,7 @@ export class SkirmishScene extends Scene {
       if (input.wasReleased('Mouse2') && rightDrag < 6 && selected.size) {
         const hit = pick(p.x, p.y), ids = [...selected].filter((id) => match.unit(id)?.kind !== 'harvester');
         const foot = ids.filter((id) => (UNITS[match.unit(id)?.kind ?? 'vehicle'] as { foot?: boolean }).foot);
-        if (hit && !hit.building && hit.owner === me && match.unit(hit.id)?.kind === 'mule' && foot.length) { send({ t: 'load', units: foot, transport: hit.id }); tell(`${foot.length} boarding.`); }
+        if (hit && !hit.building && hit.owner === me && ['mule', 'skyhook'].includes(match.unit(hit.id)?.kind ?? '') && foot.length) { send({ t: 'load', units: foot, transport: hit.id }); tell(`${foot.length} boarding.`); }
         else if (hit && !friendly(hit.owner)) send({ t: 'attack', units: ids, target: hit.id });
         else { const g = groundAt(p.x, p.y); send({ t: 'move', units: ids, x: g.x, z: g.z, attack: attackMove }); }
         attackMove = false;
@@ -665,7 +677,7 @@ export class SkirmishScene extends Scene {
         const vehicle = match.mine(me).units.find((u) => u.kind === 'vehicle');
         deploy.hidden = !vehicle;
         const queue = selectedBuilding !== null ? match.building(selectedBuilding)?.queue.length : 0;
-        status.textContent = vehicle ? 'Drive the vehicle (select it, right-click), then Deploy (E).' : selectedBuilding !== null ? `${BUILDINGS[match.building(selectedBuilding)?.kind ?? 'hq'].name}${match.building(selectedBuilding)?.locked ? ' (locked)' : ''}${queue ? ` · ${queue} in production` : ''} · Delete sells` : `${selected.size} selected${[...selected].map((id) => match.unit(id)).filter((x) => x?.cargo).map((x) => ` · ${x!.cargo!.length}/${(UNITS[x!.kind] as { cargo?: number }).cargo} aboard`).join('')} · Q attack-move · X stop · P pause`;
+        status.textContent = vehicle ? 'Drive the vehicle (select it, right-click), then Deploy (E).' : selectedBuilding !== null ? `${BUILDINGS[match.building(selectedBuilding)?.kind ?? 'hq'].name}${match.building(selectedBuilding)?.locked ? ' (locked)' : ''}${queue ? ` · ${queue} in production` : ''} · Delete sells` : `${selected.size} selected${[...selected].map((id) => match.unit(id)).filter((x) => x && ammoOf(x.kind)).map((x) => ` · ${UNITS[x!.kind].name} ammo ${Math.round(((x!.ammo ?? 0) / ammoOf(x!.kind)) * 100)}%${x!.landed ? ' (on pad)' : x!.returning ? ' (returning)' : ''}`).join('')}${[...selected].map((id) => match.unit(id)).filter((x) => x?.cargo).map((x) => ` · ${x!.cargo!.length}/${(UNITS[x!.kind] as { cargo?: number }).cargo} aboard`).join('')} · Q attack-move · X stop · P pause`;
         if (vehicle && frame === 0) selected.add(vehicle.id);
         if (match.units.some((u) => friendly(u.owner) && u.firing) && performance.now() - spoke > 350) { spoke = performance.now(); sfx('shot'); }
         if (frame++ % 6 === 0) paintMinimap();

@@ -3,7 +3,7 @@
  * see) and hands back orders; it never touches the match itself. It has its own seeded random source, so a match
  * with computer players still repeats exactly.
  */
-import { BUILDINGS, UNITS, isWall } from './data.ts';
+import { BUILDINGS, UNITS, ammoOf, flies, isWall } from './data.ts';
 import type { BuildingKind, UnitKind } from './data.ts';
 import { rng } from './rng.ts';
 import type { Random } from './rng.ts';
@@ -17,6 +17,7 @@ const SKILL = { easy: { wave: 14, every: 40 }, normal: { wave: 10, every: 20 }, 
 export class Commander {
   private readonly random: Random;
   private attacked = 0;
+  private strafed = 0;
   private walled = false;
 
   constructor(readonly player: number, seed: number, private readonly skill: Skill = 'normal') {
@@ -44,7 +45,22 @@ export class Commander {
     const DEFENCES: BuildingKind[] = ['turret', 'tower', 'flak', 'wall', 'gate'];
     const building = buildings.some((b) => b.left > 0 && !DEFENCES.includes(b.kind));
     const power = m.power(this.player);
+    /** Enemy aircraft, so how much anti-air to put up. */
+    const enemyAir = m.units.filter((u) => m.hostile(this.player, u.owner) && flies(u.kind)).length;
     const haulers = units.filter((u) => u.kind === 'harvester').length + buildings.reduce((n, b) => n + b.queue.filter((q) => q.kind === 'harvester').length, 0);
+
+    // No haulers means no income at all: the first one comes before anything else is bought.
+    const firstRefinery = done('refinery')[0];
+    if (firstRefinery && haulers === 0) {
+      if (afford(UNITS.harvester.cost)) order({ t: 'train', kind: 'harvester', at: firstRefinery.id });
+      return out;
+    }
+
+    // It puts money by for the motor works and then the airfield before spending on more troops.
+    const needMotor = !count('motorWorks') && !!done('refinery').length && m.seconds > 180;
+    const needAir = !count('airfield') && !!done('motorWorks').length && m.seconds > 300;
+    const saveFor = needMotor ? BUILDINGS.motorWorks.cost : needAir ? BUILDINGS.airfield.cost : 0;
+    const spare = (cost: number) => credits >= saveFor + cost || (!saveFor && true);
 
     // What to build next, one thing at a time.
     if (!building) {
@@ -54,6 +70,8 @@ export class Commander {
       else if (!count('barracks')) want = 'barracks';
       else if (!count('motorWorks') && done('refinery').length && m.seconds > 180) want = 'motorWorks';
       else if (count('refinery') < 2 && units.length > 4) want = 'refinery';
+      else if (needAir) want = 'airfield';
+      else if (count('flak') < Math.min(3, enemyAir) && done('barracks').length) want = 'flak';
       else if (count('turret') < 2 + Math.floor(m.seconds / 240)) want = 'turret';
       else if (count('tower') < Math.floor(m.seconds / 300) && done('barracks').length) want = 'tower';
       else if (count('barracks') < 2 && me.credits > 1800) want = 'barracks';
@@ -96,14 +114,28 @@ export class Commander {
     for (const b of done('barracks')) {
       if (b.queue.length >= 2) continue;
       const kind: UnitKind = this.random() < Math.min(0.6, m.seconds / 600) ? 'heavy' : 'trooper';
-      if (afford(UNITS[kind].cost)) order({ t: 'train', kind, at: b.id });
+      if (spare(UNITS[kind].cost) && afford(UNITS[kind].cost)) order({ t: 'train', kind, at: b.id });
     }
 
     // Vehicles from the motor works: mostly tanks, with a mortar now and then.
     for (const b of done('motorWorks')) {
       if (b.queue.length >= 2) continue;
       const kind: UnitKind = this.random() < 0.25 ? 'mortar' : 'tank';
+      if (spare(UNITS[kind].cost) && afford(UNITS[kind].cost)) order({ t: 'train', kind, at: b.id });
+    }
+
+    // Aircraft from the airfield: mostly gunships, a bomber now and then, up to six.
+    const fliers = units.filter((u) => flies(u.kind) && u.kind !== 'skyhook');
+    for (const b of done('airfield')) {
+      if (b.queue.length >= 1 || fliers.length + b.queue.length >= 6) continue;
+      const kind: UnitKind = this.random() < 0.3 ? 'bomber' : 'gunship';
       if (afford(UNITS[kind].cost)) order({ t: 'train', kind, at: b.id });
+    }
+    // A strike from the air once there are enough rested aircraft: bombers go for buildings, gunships for whatever they meet.
+    const rested = fliers.filter((u) => u.ammo !== undefined && u.ammo >= ammoOf(u.kind) * 0.99 && !u.goal && u.target === undefined);
+    if (rested.length >= 3 && m.tick - this.strafed > 600) {
+      const foe = this.nearestFoe(m, hq);
+      if (foe) { this.strafed = m.tick; order({ t: 'move', units: rested.map((u) => u.id), x: foe.x, z: foe.z, attack: true }); }
     }
 
     // Attack in waves, at the nearest enemy start; troops the wave leaves behind guard home.

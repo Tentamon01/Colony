@@ -4,10 +4,10 @@ import type { MeshData } from '@engine/index';
 import { ball, block, drum, pipe } from './shapes';
 
 type Style = 'amber' | 'teal' | 'violet';
-const styleOf = (faction: string): Style => (faction === 'teal' ? 'teal' : faction === 'violet' ? 'violet' : 'amber');
+export const styleOf = (faction: string): Style => (faction === 'teal' ? 'teal' : faction === 'violet' ? 'violet' : 'amber');
 
-interface Palette { hull: number; plate: number; dark: number; glow: number }
-const PALETTE: Record<Style, Palette> = {
+export interface Palette { hull: number; plate: number; dark: number; glow: number }
+export const PALETTE: Record<Style, Palette> = {
   amber: { hull: 0x7d8490, plate: 0xc9a14a, dark: 0x2a2d33, glow: 0xffc766 },
   teal: { hull: 0x2f2926, plate: 0x4a3f3a, dark: 0x15120f, glow: 0xff6a2a },
   violet: { hull: 0x30284a, plate: 0x5a4c86, dark: 0x16121f, glow: 0xb9a6f0 },

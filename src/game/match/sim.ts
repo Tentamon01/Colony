@@ -25,6 +25,7 @@ export type Order =
   | { t: 'lock'; building: number; locked?: boolean }
   | { t: 'load'; units: number[]; transport: number }
   | { t: 'unload'; transport: number }
+  | { t: 'rearm'; units: number[] }
   | { t: 'concede' };
 export interface PlayerOrder { player: number; order: Order }
 
@@ -34,6 +35,7 @@ export interface Unit {
   path: Point[]; goal?: Point; needPath: boolean; attackMove: boolean; target?: number; /** Walled out: going to a wall to break it, then on to the real goal. */ breach?: { wall: number; goal: Point }; firing?: boolean; aim?: Point;
   /** A transport: the soldiers inside, which are out of the match's world until they get out. */ cargo?: Unit[];
   /** On the way to a transport to climb aboard. */ boarding?: number;
+  /** Aircraft: seconds of firing left, whether it sits on an airfield pad (and so can be hit like a land unit), and whether it is flying home to rearm. */ ammo?: number; landed?: boolean; returning?: boolean; /** The tick it last fired, so it does not turn for home in the middle of a fight. */ engaged?: number; /** Haulers: no path was found, so go straight until this tick before trying again. */ retryAt?: number; /** How many times in a row a search has left it short of its goal. */ repaths?: number;
   // Haulers only.
   load: number; state: 'seek' | 'load' | 'haul' | 'unload'; timer: number; field?: number;
 }
@@ -48,6 +50,9 @@ export interface Building {
 }
 
 const CELL = 6;
+/** Pads on an airfield, and seconds to refill an empty aircraft. */
+const PADS = 4, REARM_TIME = 6;
+const PAD_AT: readonly [number, number][] = [[-1.1, -1.1], [1.1, -1.1], [-1.1, 1.1], [1.1, 1.1]];
 const LAND: readonly Domain[] = ['land'];
 
 /** Walls sit in the middle of a one-unit tile. */
@@ -117,6 +122,9 @@ export class Match {
   private addUnit(owner: number, kind: UnitKind, x: number, z: number): Unit {
     const maxHp = unitMaxHealth(kind, this.players[owner]!.faction);
     const u: Unit = { id: this.nextId++, owner, kind, x, z, hp: maxHp, maxHp, facing: 0, path: [], needPath: false, attackMove: false, load: 0, state: 'seek', timer: 0 };
+    const spec = UNITS[kind] as UnitSpec;
+    if (spec.move === 'air') u.landed = true;
+    if (spec.ammo) u.ammo = spec.ammo;
     this.units.push(u);
     return u;
   }
@@ -174,7 +182,7 @@ export class Match {
       return free || (old && old.kind === spec.replaces) ? null : 'Something is in the way.';
     }
     if (!this.ground.isFree(x, z, spec.radius + 0.2)) return 'Something is in the way.';
-    if (this.units.some((u) => Math.hypot(u.x - x, u.z - z) < spec.radius + UNITS[u.kind].radius)) return 'Units are in the way.';
+    if (this.units.some((u) => !this.airborne(u) && Math.hypot(u.x - x, u.z - z) < spec.radius + UNITS[u.kind].radius)) return 'Units are in the way.';
     return null;
   }
 
@@ -187,7 +195,7 @@ export class Match {
   private shove(x: number, z: number, r: number): void {
     for (const u of this.units) {
       const ur = UNITS[u.kind].radius;
-      if (Math.hypot(u.x - x, u.z - z) >= r + ur) continue;
+      if (this.flies(u) || Math.hypot(u.x - x, u.z - z) >= r + ur) continue;
       search: for (let ring = 1; ring <= 6; ring += 0.5) for (let k = 0; k < 12; k++) {
         const a = (k / 12) * Math.PI * 2, nx = u.x + Math.cos(a) * ring, nz = u.z + Math.sin(a) * ring;
         if (Math.hypot(nx - x, nz - z) >= r + ur && this.ground.isFree(nx, nz, ur, this.players[u.owner]!.team)) { u.x = nx; u.z = nz; u.path = []; u.needPath = !!u.goal; if (u.goal) this.pending.push(u.id); break search; }
@@ -250,8 +258,14 @@ export class Match {
           u.target = target?.id; u.attackMove = order.t === 'move' && !!order.attack; u.path = [];
           // Spread out round the spot instead of piling on it.
           const to = order.t === 'move' ? { x: order.x + ((i % 4) - 1.5) * 1.1, z: order.z + Math.floor(i / 4) * 1.1 } : { x: target!.x, z: target!.z };
-          u.goal = to; u.needPath = true; this.pending.push(u.id);
+          u.goal = to; u.repaths = 0;
+          if (this.flies(u)) { u.path = [to]; u.needPath = false; if (!u.ammo || u.ammo > 0) { u.landed = false; u.returning = false; } } else { u.needPath = true; this.pending.push(u.id); }
         });
+        return list.length > 0;
+      }
+      case 'rearm': {
+        const list = owned(order.units).filter((u) => (UNITS[u.kind] as UnitSpec).ammo);
+        for (const u of list) { u.returning = true; u.goal = undefined; u.path = []; u.target = undefined; u.attackMove = false; }
         return list.length > 0;
       }
       case 'stop':
@@ -341,7 +355,11 @@ export class Match {
   }
 
   /** Where a thing is, so which weapons can hit it. */
-  private domainOf(e: Unit | Building): Domain { return 'queue' in e ? 'land' : (UNITS[e.kind] as UnitSpec).move ?? 'land'; }
+  private domainOf(e: Unit | Building): Domain { return 'queue' in e ? 'land' : this.airborne(e) ? 'air' : this.flies(e) ? 'land' : (UNITS[e.kind] as UnitSpec).move ?? 'land'; }
+  /** An aircraft, whether in the air or on a pad. */
+  private flies(u: Unit): boolean { return (UNITS[u.kind] as UnitSpec).move === 'air'; }
+  /** In the air: only anti-air weapons reach it, and it passes over everything. */
+  private airborne(u: Unit): boolean { return this.flies(u) && !u.landed; }
   private hitsOf(e: Unit | Building): readonly Domain[] { return ('queue' in e ? (BUILDINGS[e.kind] as BuildingSpec).hits : (UNITS[e.kind] as UnitSpec).hits) ?? LAND; }
   private canHit(by: Unit | Building, target: Unit | Building): boolean { return this.hitsOf(by).includes(this.domainOf(target)); }
 
@@ -362,7 +380,7 @@ export class Match {
         u.breach = { wall: wall.id, goal: u.goal };
         u.goal = { x: wall.x + (dx / d) * 3.2, z: wall.z + (dz / d) * 3.2 };
         u.needPath = true; this.pending.push(u.id);
-      } else { u.goal = undefined; u.breach = undefined; }
+      } else { u.goal = undefined; u.breach = undefined; u.retryAt = this.tick + 80; }
     }
   }
 
@@ -413,7 +431,8 @@ export class Match {
       next.left -= TICK * (this.lowPower(b.owner) ? 0.5 : 1);
       if (next.left > 0) continue;
       b.queue.shift();
-      const spot = this.free(b, UNITS[next.kind].radius);
+      const air = (UNITS[next.kind] as UnitSpec).move === 'air';
+      const spot = air ? this.padFree(b) : this.free(b, UNITS[next.kind].radius);
       if (spot) this.addUnit(b.owner, next.kind, spot.x, spot.z);
       else { next.left = 0; b.queue.unshift(next); }
     }
@@ -465,12 +484,27 @@ export class Match {
       else if (Math.hypot(t.x - u.x, t.z - u.z) <= UNITS[t.kind].radius + spec.radius + 0.8) { this.boarders.push([u, t]); return; }
       else if (!u.goal || Math.hypot(u.goal.x - t.x, u.goal.z - t.z) > 1.5) { u.goal = { x: t.x, z: t.z }; u.needPath = true; this.pending.push(u.id); }
     }
+    const air = (spec as UnitSpec).move === 'air', ammoMax = (spec as UnitSpec).ammo ?? 0;
+    if (air && ammoMax) {
+      const idle = !u.goal && u.target === undefined && !u.path.length && this.tick - (u.engaged ?? -999) > 40;
+      if (u.ammo! <= 0 || (idle && u.ammo! < ammoMax && !u.landed)) u.returning = true;
+      if (u.landed) {
+        // On a pad, refilling. A pad whose airfield is gone is no pad: take off.
+        if (!this.airfieldAt(u)) u.landed = false;
+        else if (u.ammo! < ammoMax) { u.ammo = Math.min(ammoMax, u.ammo! + (ammoMax / REARM_TIME) * TICK); return; }
+        else { u.returning = false; if (u.goal || u.target !== undefined) u.landed = false; }
+      }
+      if (u.returning && !u.landed) { this.flyHome(u, speed); return; }
+    }
     const armed = 'dps' in spec;
     // Idle troops, and troops attack-moving, pick a fight with whatever is in sight.
     if (armed && !target && !u.breach && u.boarding === undefined && (!u.goal || u.attackMove)) target = this.nearestEnemy(u.owner, u.x, u.z, spec.sight, (spec as UnitSpec).hits ?? LAND);
+    if (armed && target && u.landed && !(air && ammoMax)) target = undefined;
+    if (armed && target && u.landed) u.landed = false;
     if (armed && target) {
       const d = Math.hypot(target.x - u.x, target.z - u.z) - this.reachOf(target);
       if (d <= spec.range) {
+        if (ammoMax) { u.ammo = Math.max(0, u.ammo! - TICK); u.engaged = this.tick; }
         u.firing = true; u.aim = { x: target.x, z: target.z }; u.facing = Math.atan2(-(target.z - u.z), target.x - u.x);
         const dmg = spec.dps * FACTION[p.faction].damage * TICK, siege = !!(spec as UnitSpec).siege;
         this.hurt(target, dmg, u.owner, siege);
@@ -485,7 +519,12 @@ export class Match {
       if (u.target !== undefined || (!u.goal) || u.attackMove) { this.walk(u, { x: target.x, z: target.z }, speed, spec.range * 0.8 + this.reachOf(target)); return; }
     }
     const goal = u.path[0];
-    if (!goal) { if (u.goal && !u.needPath) u.goal = undefined; return; }
+    if (!goal) {
+      // A search that gave up part way leaves the unit short of its goal: look again from here.
+      if (u.goal && !u.needPath && !this.flies(u) && Math.hypot(u.goal.x - u.x, u.goal.z - u.z) > 3 && u.repaths !== undefined && u.repaths < 12) { u.repaths++; u.needPath = true; this.pending.push(u.id); }
+      else if (u.goal && !u.needPath) u.goal = undefined;
+      return;
+    }
     this.advance(u, goal, speed, true);
   }
 
@@ -497,6 +536,13 @@ export class Match {
 
   private advance(u: Unit, goal: Point, speed: number, waypoint: boolean): void {
     const dx = goal.x - u.x, dz = goal.z - u.z, d = Math.hypot(dx, dz);
+    if (this.flies(u)) {
+      // Aircraft go straight over anything.
+      const step = Math.min(d, speed * TICK), lim = this.map.half - 1;
+      if (d > 0.0001) { u.x = Math.max(-lim, Math.min(lim, u.x + (dx / d) * step)); u.z = Math.max(-lim, Math.min(lim, u.z + (dz / d) * step)); u.facing = Math.atan2(-dz, dx); }
+      if (waypoint && d - step < 0.05) u.path.shift();
+      return;
+    }
     // Uphill is slow going and downhill quick: a steep climb takes about half again as long.
     const T = this.map.terrain, ahead = Math.min(d, 0.8) || 0.8;
     const grade = d > 0.0001 ? (T.heightAt(u.x + (dx / d) * ahead, u.z + (dz / d) * ahead) - T.heightAt(u.x, u.z)) / ahead : 0;
@@ -510,6 +556,19 @@ export class Match {
       u.facing = Math.atan2(-dz, dx);
     }
     if (waypoint && d - step < 0.05) u.path.shift();
+  }
+
+  /** Travels to a place by path, finding the way round anything in it. Used by haulers. */
+  private go(u: Unit, to: Point, speed: number): void {
+    // No way round was found a moment ago: head straight for it, and look again later.
+    if (u.retryAt !== undefined && this.tick < u.retryAt) { this.advance(u, to, speed, false); return; }
+    if (!u.goal || Math.hypot(u.goal.x - to.x, u.goal.z - to.z) > 1.5) {
+      u.goal = { x: to.x, z: to.z }; u.path = []; u.needPath = true; this.pending.push(u.id);
+      return;
+    }
+    const next = u.path[0];
+    if (next) this.advance(u, next, speed, true);
+    else if (!u.needPath) u.goal = undefined;   // no way there: try again next tick
   }
 
   /** Haulers dig ore, carry it to the nearest refinery or headquarters of their own, and go back. */
@@ -530,7 +589,7 @@ export class Match {
       if (best < 0) return;
       u.field = best;
       const f = this.ore[best]!;
-      if (bd <= 2.2) { u.state = 'load'; u.timer = LOAD_TIME; } else this.advance(u, f, speed, false);
+      if (bd <= 2.2) { u.state = 'load'; u.timer = LOAD_TIME; u.goal = undefined; u.path = []; } else this.go(u, f, speed);
     } else if (u.state === 'load') {
       u.timer -= TICK;
       if (u.timer > 0) return;
@@ -539,8 +598,8 @@ export class Match {
     } else if (u.state === 'haul') {
       const home = dock();
       if (!home) return;
-      if (Math.hypot(home.x - u.x, home.z - u.z) <= BUILDINGS[home.kind].radius + 1.6) { u.state = 'unload'; u.timer = UNLOAD_TIME; }
-      else this.advance(u, { x: home.x, z: home.z }, speed, false);
+      if (Math.hypot(home.x - u.x, home.z - u.z) <= BUILDINGS[home.kind].radius + 1.6) { u.state = 'unload'; u.timer = UNLOAD_TIME; u.goal = undefined; u.path = []; }
+      else this.go(u, { x: home.x, z: home.z }, speed);
     } else {
       u.timer -= TICK;
       if (u.timer > 0) return;
@@ -548,15 +607,47 @@ export class Match {
     }
   }
 
+  /** The finished airfield of this unit's owner that it is standing on, if any. */
+  private airfieldAt(u: Unit): Building | undefined {
+    return this.buildings.find((b) => b.owner === u.owner && b.kind === 'airfield' && b.left <= 0 && Math.hypot(b.x - u.x, b.z - u.z) <= BUILDINGS.airfield.radius + 0.5);
+  }
+
+  /** The first empty pad of an airfield, or none when all four hold an aircraft. */
+  private padFree(b: Building): Point | null {
+    for (const [px, pz] of PAD_AT) {
+      const x = b.x + px, z = b.z + pz;
+      if (!this.units.some((o) => o.landed && Math.hypot(o.x - x, o.z - z) < 0.6)) return { x, z };
+    }
+    return null;
+  }
+
+  /** An aircraft out of ammo (or sent back) flies to the nearest of its own airfields and lands on a free pad. */
+  private flyHome(u: Unit, speed: number): void {
+    let home: Building | undefined, bd = Infinity;
+    for (const b of this.buildings) {
+      if (b.owner !== u.owner || b.kind !== 'airfield' || b.left > 0) continue;
+      const d = Math.hypot(b.x - u.x, b.z - u.z);
+      if (d < bd) { bd = d; home = b; }
+    }
+    u.firing = false; u.aim = undefined;
+    if (!home) return;
+    const pad = this.padFree(home);
+    if (pad && Math.hypot(pad.x - u.x, pad.z - u.z) < 0.3) { u.x = pad.x; u.z = pad.z; u.landed = true; u.goal = undefined; u.path = []; return; }
+    // Pads full: wait over the airfield.
+    this.advance(u, pad ?? { x: home.x, z: home.z }, speed, false);
+  }
+
   /** Units that overlap push each other apart, so a group spreads out instead of stacking. */
   private separate(): void {
     for (const u of this.units) {
+      if (this.flies(u)) continue;
       const r = UNITS[u.kind].radius;
       let px = 0, pz = 0;
       const cx = Math.floor(u.x / CELL), cz = Math.floor(u.z / CELL);
       for (let i = cx - 1; i <= cx + 1; i++) for (let j = cz - 1; j <= cz + 1; j++) {
         for (const e of this.grid.get(i * 4096 + j) ?? []) {
-          if (e === u || 'queue' in e) continue;
+          // Haulers slip past the troops: a line of them parked at a refinery must not shut the income off.
+          if (e === u || 'queue' in e || this.flies(e) || (u.kind === 'harvester') !== (e.kind === 'harvester')) continue;
           const min = r + UNITS[e.kind].radius, dx = u.x - e.x, dz = u.z - e.z, d = Math.hypot(dx, dz);
           if (d >= min) continue;
           // Exactly on top of each other: split by id, so it is the same every run.
@@ -613,7 +704,7 @@ export class Match {
     const mix = (n: number) => { h = Math.imul(h ^ (Math.round(n * 1000) | 0), 16777619) >>> 0; };
     mix(this.tick);
     for (const p of this.players) { mix(p.credits); mix(p.kills); mix(p.alive ? 1 : 0); }
-    for (const u of this.units) { mix(u.id); mix(u.x); mix(u.z); mix(u.hp); if (u.cargo) mix(u.cargo.length); }
+    for (const u of this.units) { mix(u.id); mix(u.x); mix(u.z); mix(u.hp); if (u.cargo) mix(u.cargo.length); if (u.ammo !== undefined) mix(u.ammo); if (u.landed) mix(1); }
     for (const b of this.buildings) { mix(b.id); mix(b.hp); mix(b.left); }
     for (const o of this.ore) mix(o.amount);
     return h.toString(16);

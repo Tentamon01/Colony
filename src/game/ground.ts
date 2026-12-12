@@ -68,11 +68,17 @@ export class Ground {
       return top;
     };
     const done = new Set<number>();
+    // A goal that cannot be reached would make the search cover the whole map: after this many cells it gives up and heads for the nearest it found.
+    const LIMIT = 10000;
+    let closest = start, closestLeft = left(start), reached = true;
     while (heap.length) {
       const [, at] = pop();
       if (at === goal) break;
       if (done.has(at)) continue;
       done.add(at);
+      const l = left(at);
+      if (l < closestLeft) { closest = at; closestLeft = l; }
+      if (done.size > LIMIT) { goal = closest; reached = false; break; }
       for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
         const x = (at % n) + dx, z = Math.floor(at / n) + dz;
         if ((!dx && !dz) || x < 0 || z < 0 || x >= n || z >= n) continue;
@@ -86,7 +92,7 @@ export class Ground {
     if (!parent.has(goal)) return [];
     const cells: Point[] = [];
     for (let i = goal; i !== start; i = parent.get(i)!) cells.unshift(centre(i));
-    if (this.isFree(to.x, to.z, r, team)) cells.push(to);
+    if (reached && this.isFree(to.x, to.z, r, team)) cells.push(to);
     // Drop the points that can be skipped in a straight line.
     const path: Point[] = [];
     let here = from;
