@@ -1,0 +1,25 @@
+/* The skirmish lobby: three boxes side by side (battleground, players, rules) and a footer with the start button. */
+#menu { overflow: auto; justify-content: flex-start; }
+#menu .lobby { display: grid; grid-template-columns: 250px minmax(420px, 1fr) 210px; gap: 10px; width: min(1100px, 100%); align-items: start; }
+#menu .lobby .box { display: flex; flex-direction: column; gap: 6px; padding: 10px; background: #0009; border: 1px solid var(--line); border-radius: 4px; min-width: 0; }
+#menu .lobby h2 { margin: 0 0 2px; font-size: 13px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--muted); }
+#menu .maps { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; }
+#menu .maps button { padding: 4px 6px; font-size: 11px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#menu .maps button.on, #menu .presets button.on { background: var(--accent); color: #111; border-color: var(--accent); }
+#menu .preview { width: 100%; aspect-ratio: 1; image-rendering: auto; border: 1px solid var(--line); background: #000; }
+#menu .about { margin: 0; font-size: 11px; line-height: 1.35; color: var(--muted); min-height: 44px; }
+#menu .field { display: flex; flex-direction: column; gap: 2px; font-size: 11px; color: var(--muted); }
+#menu .field select, #menu .seats select { width: 100%; min-width: 0; font: inherit; font-size: 12px; color: var(--text); background: #101315; border: 1px solid var(--line); padding: 3px 4px; }
+#menu .presets { display: flex; flex-wrap: wrap; gap: 3px; }
+#menu .presets button { padding: 3px 7px; font-size: 11px; }
+#menu .seats { display: flex; flex-direction: column; gap: 3px; }
+#menu .seats .row { display: grid; grid-template-columns: 14px 1.5fr 1.3fr 0.8fr 0.8fr 0.7fr; gap: 4px; align-items: center; }
+#menu .seats .row.head { grid-template-columns: 1.5fr 1.3fr 0.8fr 0.8fr 0.7fr; padding-left: 18px; font-size: 10px; text-transform: uppercase; letter-spacing: 0.12em; color: var(--muted); }
+#menu .seats .row.closed { opacity: 0.45; }
+#menu .swatch { display: block; width: 12px; height: 12px; border-radius: 50%; border: 1px solid #000a; }
+#menu .hint { margin: 2px 0 0; font-size: 11px; color: var(--muted); }
+#menu .foot { display: flex; gap: 10px; }
+#menu .foot button { min-width: 180px; border-width: 2px; }
+#menu .foot .go { background: var(--accent); color: #111; font-weight: bold; }
+#menu .foot .go:disabled { opacity: 0.4; }
+@media (max-width: 900px) { #menu .lobby { grid-template-columns: 1fr; } }

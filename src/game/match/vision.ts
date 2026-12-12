@@ -13,6 +13,8 @@ const REMEMBERED = 0.4;
 
 export class Vision {
   readonly n: number;
+  /** With the fog switched off in the lobby, everything is always in sight. */
+  open = false;
   readonly explored: Uint8Array;
   visible: Uint8Array;
   /** Goes up whenever what is shown changes. */
@@ -45,6 +47,7 @@ export class Vision {
   /** Works out what is in sight now from where your units and buildings are. True when the picture changed. */
   update(eyes: Eye[]): boolean {
     const half = this.t.half, n = this.n, now = new Uint8Array(n * n);
+    if (this.open) now.fill(1);
     for (const e of eyes) {
       const eye = this.t.heightAt(e.x, e.z) + 1.5;
       const x0 = Math.max(0, Math.floor(e.x - e.r + half)), x1 = Math.min(n - 1, Math.floor(e.x + e.r + half));

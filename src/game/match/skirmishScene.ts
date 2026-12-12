@@ -47,7 +47,8 @@ import { TICK } from './data';
 
 const ACCENT: Record<FactionId, number> = { amber: 0xe09a2c, teal: 0x2fb5a6, violet: 0x9a6fe0 };
 /** Who is who: your colour first, then one for each rival. Allies share a faction look but not a colour. */
-const COLOURS = [0x4aa3ff, 0xff5252, 0x5ee07a, 0xffd24a, 0xe070ff, 0xff9a3c, 0x40e0d0, 0xf0f0f0];
+import { PLAYER_COLOURS } from './skirmishSetup';
+const COLOURS = PLAYER_COLOURS.map((c) => c.hex);
 const SLOT: Partial<Record<UnitKind, number>> = { trooper: 0, heavy: 3 };
 const BUILD_KINDS: BuildingKind[] = ['power', 'refinery', 'barracks', 'motorWorks', 'airfield'];
 const DEFEND_KINDS: BuildingKind[] = ['turret', 'tower', 'flak', 'wall', 'gate'];
@@ -67,9 +68,10 @@ export class SkirmishScene extends Scene {
 
   protected onEnter(): void {
     const r = this.engine.renderer, input = this.engine.input;
-    const { setup, skill } = this.choice;
+    const { setup, skill, speed, fog } = this.choice;
     const match = new Match(setup);
-    const commanders = setup.players.map((p, i) => (p.ai ? new Commander(i, setup.seed, skill) : null));
+    const commanders = setup.players.map((p, i) => (p.ai ? new Commander(i, setup.seed, p.skill ?? skill) : null));
+    const colourOf = (owner: number) => COLOURS[(setup.players[owner]?.colour ?? owner) % COLOURS.length]!;
     // Dev only: the match, and a way to run it ahead without waiting for frames.
     if (import.meta.env.DEV) Object.assign(window, { match, advance: (ticks: number) => { for (let i = 0; i < ticks; i++) match.step(commanders.flatMap((c) => (c ? c.think(match) : []))); } });
     const me = 0, myTeam = setup.players[0]!.team, half = match.map.half;
@@ -111,6 +113,7 @@ export class SkirmishScene extends Scene {
       return out;
     };
     const vision = new Vision(T);
+    vision.open = !fog;
     vision.update(sources());
     const seen = (x: number, z: number) => vision.isVisible(x, z);
     const baseGround = groundMesh(T, setup.seed, biome);
@@ -285,7 +288,7 @@ export class SkirmishScene extends Scene {
       const look = building ? (() => { const l = buildingOf(faction, e.kind as BuildingKind); return { geometry: l.geometry, material: l.material }; })() : (() => { const l = unitOf(faction, e.kind as UnitKind); return { geometry: l.p.idle[0]!, material: l.material }; })();
       const body = placeG(look.geometry, [e.x, up(e.x, e.z), e.z], look.material);
       const radius = building ? BUILDINGS[e.kind as BuildingKind].radius + 0.4 : Math.max(0.6, UNITS[e.kind as UnitKind].radius + 0.25);
-      const ring = placeG(ringFor(COLOURS[e.owner % COLOURS.length]!, Math.round(radius * 4) / 4), [e.x, up(e.x, e.z) + 0.1, e.z], glow);
+      const ring = placeG(ringFor(colourOf(e.owner), Math.round(radius * 4) / 4), [e.x, up(e.x, e.z) + 0.1, e.z], glow);
       const s: Shown = { body, ring, known: false, building, owner: e.owner, kind: e.kind, x: e.x, z: e.z, since: performance.now(), last: 0, round: 0 };
       shown.set(e.id, s);
       return s;
@@ -339,7 +342,7 @@ export class SkirmishScene extends Scene {
           // Going up: it rises out of the ground as it is built.
           body.scale = [1, done ? 1 : Math.max(0.12, 1 - b.left / Math.max(1, spec.time)), 1];
           ring.position = [b.x, up(b.x, b.z) + 0.1, b.z]; ring.teleported = true;
-          const colour = selectedBuilding === b.id ? 0xffffff : COLOURS[b.owner % COLOURS.length]!;
+          const colour = selectedBuilding === b.id ? 0xffffff : colourOf(b.owner);
           if (visible) setRing(s, colour, Math.round((spec.radius + (selectedBuilding === b.id ? 0.7 : 0.4)) * 4) / 4);
           if (b.aim && visible && now - s.last > 0.6) {
             s.last = now;
@@ -357,7 +360,7 @@ export class SkirmishScene extends Scene {
           body.position = [u.x, up(u.x, u.z) + alt(u) + (alt(u) ? Math.sin(now * 2.2 + u.id) * 0.12 : 0), u.z]; body.rotation = quatYaw(u.facing); body.teleported = true;
           ring.position = [u.x, up(u.x, u.z) + 0.1, u.z]; ring.teleported = true;
           if (alt(u) && visible && shadows.count < 96) { const k = UNITS[u.kind].radius * 1.1; setInstance(shadows, shadows.count, [u.x + 0.4, up(u.x, u.z) + 0.06, u.z + 0.4], quatYaw(0), [k, 1, k]); }
-          if (visible) setRing(s, selected.has(u.id) ? 0xffffff : COLOURS[u.owner % COLOURS.length]!, selected.has(u.id) ? 0.95 : 0.6);
+          if (visible) setRing(s, selected.has(u.id) ? 0xffffff : colourOf(u.owner), selected.has(u.id) ? 0.95 : 0.6);
           if (u.aim && visible && now - s.last > 0.5) {
             s.last = now;
             const slot = SLOT[u.kind] ?? 0;
@@ -518,14 +521,14 @@ export class SkirmishScene extends Scene {
       mctx.drawImage(landImage, 0, 0, minimap.width, minimap.height);
       mctx.fillStyle = '#e8c860';
       for (const o of match.ore) if (o.amount > 0) { const [x, y] = toMap(o.x, o.z); mctx.fillRect(x - 1, y - 1, 3, 3); }
-      for (const g of ghosts) { const [x, y] = toMap(g.x, g.z); mctx.fillStyle = `#${COLOURS[g.owner % COLOURS.length]!.toString(16).padStart(6, '0')}`; mctx.globalAlpha = 0.6; mctx.fillRect(x - 3, y - 3, 6, 6); mctx.globalAlpha = 1; }
+      for (const g of ghosts) { const [x, y] = toMap(g.x, g.z); mctx.fillStyle = `#${colourOf(g.owner).toString(16).padStart(6, '0')}`; mctx.globalAlpha = 0.6; mctx.fillRect(x - 3, y - 3, 6, 6); mctx.globalAlpha = 1; }
       for (const b of match.buildings) {
         if (!friendly(b.owner) && !seen(b.x, b.z)) continue;
-        const [x, y] = toMap(b.x, b.z); mctx.fillStyle = `#${COLOURS[b.owner % COLOURS.length]!.toString(16).padStart(6, '0')}`; mctx.fillRect(x - 3, y - 3, 6, 6);
+        const [x, y] = toMap(b.x, b.z); mctx.fillStyle = `#${colourOf(b.owner).toString(16).padStart(6, '0')}`; mctx.fillRect(x - 3, y - 3, 6, 6);
       }
       for (const u of match.units) {
         if (!friendly(u.owner) && !seen(u.x, u.z)) continue;
-        const [x, y] = toMap(u.x, u.z); mctx.fillStyle = `#${COLOURS[u.owner % COLOURS.length]!.toString(16).padStart(6, '0')}`; mctx.fillRect(x - 1, y - 1, 2, 2);
+        const [x, y] = toMap(u.x, u.z); mctx.fillStyle = `#${colourOf(u.owner).toString(16).padStart(6, '0')}`; mctx.fillRect(x - 1, y - 1, 2, 2);
       }
       if (fogShown !== vision.version) {
         fogShown = vision.version;
@@ -679,7 +682,7 @@ export class SkirmishScene extends Scene {
       name: 'skirmish',
       fixedUpdate: (dt) => {
         if (paused || match.over) return;
-        acc += dt;
+        acc += dt * speed;
         while (acc >= TICK) {
           acc -= TICK;
           const orders = [...pending.splice(0), ...commanders.flatMap((c) => (c ? c.think(match) : []))];

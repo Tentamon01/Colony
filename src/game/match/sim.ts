@@ -6,13 +6,14 @@ import { BucketGround } from '../ground.ts';
 import type { Circle, Point } from '../ground.ts';
 import { BUILDINGS, BUILD_RADIUS, FACTION, LOAD_TIME, ORE_LOAD, SALE_SHARE, START_CREDITS, TICK, TICKS_PER_SECOND, UNITS, UNLOAD_TIME, unitMaxHealth } from './data.ts';
 import type { BuildingKind, BuildingSpec, Domain, FactionId, UnitKind, UnitSpec } from './data.ts';
+import type { Skill } from './ai.ts';
 import { skirmishMap } from './map.ts';
 import type { MapSize, OreField, SkirmishMap } from './map.ts';
 import type { BiomeId } from './biomes.ts';
 import type { MapKind } from './terrain.ts';
 
-export interface PlayerSetup { name: string; team: number; faction: FactionId; ai?: boolean }
-export interface MatchSetup { seed: number; players: PlayerSetup[]; credits?: number; map?: MapKind; size?: MapSize; biome?: BiomeId }
+export interface PlayerSetup { name: string; team: number; faction: FactionId; ai?: boolean; /** How hard a computer commander plays. */ skill?: Skill; /** Which team colour the player wears (an index into the match's colours); the seat number if unset. */ colour?: number; /** Percent of the starting credits this player gets, 100 if unset. */ handicap?: number }
+export interface MatchSetup { seed: number; players: PlayerSetup[]; credits?: number; /** Troopers each player starts with beside the command vehicle. */ startTroopers?: number; map?: MapKind; size?: MapSize; biome?: BiomeId }
 
 export type Order =
   | { t: 'deploy'; unit: number }
@@ -91,9 +92,13 @@ export class Match {
     this.map = skirmishMap(setup.seed, setup.players.length, setup.map, setup.size);
     this.ore = this.map.ore.map((o) => ({ ...o }));
     this.ground = new BucketGround(this.map.half, [...this.map.rocks, ...this.map.trees], this.map.terrain);
-    this.players = setup.players.map((p, id) => ({ ...p, id, credits: setup.credits ?? START_CREDITS, alive: true, start: this.map.starts[id]!, kills: 0, lost: 0 }));
+    this.players = setup.players.map((p, id) => ({ ...p, id, credits: Math.round((setup.credits ?? START_CREDITS) * (p.handicap ?? 100) / 100), alive: true, start: this.map.starts[id]!, kills: 0, lost: 0 }));
     for (const p of this.players) {
       this.addUnit(p.id, 'vehicle', p.start.x, p.start.z);
+      for (let i = 0; i < (setup.startTroopers ?? 0); i++) {
+        const a = (i / Math.max(1, setup.startTroopers ?? 1)) * Math.PI * 2 + 0.6;
+        this.addUnit(p.id, 'trooper', p.start.x + Math.cos(a) * 2.8, p.start.z + Math.sin(a) * 2.8);
+      }
     }
   }
 
