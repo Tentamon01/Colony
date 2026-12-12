@@ -15,6 +15,7 @@ import { flakWagon, motorWorks, mortar, mule, tank } from '../art/vehicles';
 import { scrub as scrubArt, trees as treeArt } from '../art/scenery';
 import { airfield, bomber, gunship, skyhook } from '../art/aircraft';
 import { craftedBuilding, craftedMesh, hasCrafted } from '../art/crafted';
+import { wornCameo } from '../cameo';
 import { drum } from '../art/shapes';
 import { factionHq, hqBody } from '../art/factionHq';
 import { selectionRing } from '../art/structures';
@@ -444,9 +445,32 @@ export class SkirmishScene extends Scene {
     const status = el('#status'), deploy = el('#deploy'), alert = el('#alert'), overlay = el('#overlay'), who = el('#who');
     const tell = (text: string) => { alert.textContent = text; setTimeout(() => { if (alert.textContent === text) alert.textContent = ''; }, 2500); };
     const cards = new Map<string, HTMLButtonElement>();
-    const makeCard = (to: HTMLElement, key: string, name: string, cost: number, click: () => void) => {
+    /** The picture on a build or train card: the same model the match draws, seen from the game's angle. */
+    const pictureOf = (kind: string, building: boolean): MeshData | undefined => {
+      const faction = match.players[me]!.faction as FactionId, accent = ACCENT[faction];
+      try {
+        if (building) {
+          const b = kind as BuildingKind;
+          if (hasCrafted(faction, b)) return craftedBuilding(faction, b, accent);
+          if (b === 'airfield') return airfield(faction, accent);
+          if (b === 'motorWorks') return motorWorks(faction, accent);
+          if (isWall(b)) return isGate(b) ? gateSpan(faction, accent) : wallLink(faction, accent, 0b00010001);
+          const art = ({ turret: 'gunPost', tower: 'beamTower', flak: 'missileBattery' } as Record<string, string>)[b] ?? b;
+          return still(factionBuilding(faction, accent, art as Parameters<typeof factionBuilding>[2], 0, true));
+        }
+        const u = kind as UnitKind, slot = SLOT[u] ?? 0;
+        if (u === 'harvester') return oreHauler(accent, { clip: 'idle', t: 0 });
+        if (hasCrafted(faction, u)) return craftedMesh(faction, u, accent, { clip: 'idle', t: 0 });
+        if (VEHICLE_ART[u]) return VEHICLE_ART[u]!(faction, accent);
+        if (u === 'vehicle') return commandTruck(accent);
+        return unitMesh(faction, slot, accent, undefined, 3);
+      } catch { return undefined; }
+    };
+    const makeCard = (to: HTMLElement, key: string, name: string, cost: number, click: () => void, picture?: MeshData) => {
       const b = Object.assign(document.createElement('button'), { type: 'button', className: 'card' });
-      b.innerHTML = `<strong>${name}</strong><small>${cost}</small>`;
+      const price = Object.assign(document.createElement('small'), { textContent: String(cost) });
+      const label = Object.assign(document.createElement('span'), { textContent: name });
+      b.append(...(picture ? [wornCameo(weather(picture, 5, 0.4), key, 50)] : []), label, price);
       b.addEventListener('click', () => { click(); b.blur(); canvas.focus(); });
       to.append(b); cards.set(key, b);
     };
@@ -456,14 +480,14 @@ export class SkirmishScene extends Scene {
       if (match.players[me]!.credits < BUILDINGS[kind].cost) { tell('Not enough credits.'); return; }
       if (!match.buildings.some((b) => b.owner === me)) { tell('Deploy your command vehicle first.'); return; }
       placing = kind; selected.clear(); selectedBuilding = null; tell(isWall(kind) && !isGate(kind) ? 'Drag to draw a wall line, Esc cancels.' : isGate(kind) ? 'Click a finished wall piece to put a gate in it, Esc cancels.' : `Place the ${BUILDINGS[kind].name}: click the ground, Esc cancels.`);
-    });
+    }, pictureOf(kind, true));
     for (const kind of TRAIN_KINDS) makeCard(trainTab, kind, UNITS[kind].name, UNITS[kind].cost, () => {
       const from = (UNITS[kind] as { from?: BuildingKind }).from;
       const mine = match.mine(me).buildings.filter((b) => b.kind === from && b.left <= 0).sort((a, b) => a.queue.length - b.queue.length || a.id - b.id);
       if (!mine[0]) { tell(`Needs a ${from ? BUILDINGS[from].name.toLowerCase() : 'factory'}.`); return; }
       if (match.players[me]!.credits < UNITS[kind].cost) { tell('Not enough credits.'); return; }
       send({ t: 'train', kind, at: mine[0].id });
-    });
+    }, pictureOf(kind, false));
 
     const minimap = el('#minimap') as HTMLCanvasElement, mctx = minimap.getContext('2d')!;
     const fogImage = document.createElement('canvas'); fogImage.width = T.n; fogImage.height = T.n;
