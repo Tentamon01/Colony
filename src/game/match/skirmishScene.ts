@@ -593,7 +593,11 @@ export class SkirmishScene extends Scene {
 
     const inputs = () => {
       const p = input.pointer;
-      if (input.wasPressed('Escape')) { placing = null; lineFrom = null; attackMove = false; selected.clear(); selectedBuilding = null; }
+      if (input.wasPressed('Escape')) {
+        const idle = !placing && !lineFrom && !attackMove && selected.size === 0 && selectedBuilding === null;
+        placing = null; lineFrom = null; attackMove = false; selected.clear(); selectedBuilding = null;
+        if (idle) toggleMenu();
+      }
       if (input.wasPressed('KeyQ')) { attackMove = true; tell('Attack-move: click where to go.'); }
       if (input.wasPressed('KeyX')) send({ t: 'stop', units: [...selected] });
       if (input.wasPressed('KeyE')) { const v = match.mine(me).units.find((u) => u.kind === 'vehicle'); if (v) send({ t: 'deploy', unit: v.id }); }
@@ -678,6 +682,21 @@ export class SkirmishScene extends Scene {
       overlay.hidden = false;
     };
     let paused = false;
+    /** The match menu: pauses the game, and lets you carry on or go back to the base. */
+    const toggleMenu = () => {
+      if (match.over) return;
+      if (!overlay.hidden) { overlay.hidden = true; paused = false; return; }
+      paused = true;
+      const resume = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Resume' });
+      resume.addEventListener('click', () => { overlay.hidden = true; paused = false; canvas.focus(); });
+      const leave = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Leave match: back to base' });
+      leave.addEventListener('click', () => location.reload());
+      overlay.replaceChildren(Object.assign(document.createElement('h2'), { textContent: 'Paused' }), resume, leave);
+      overlay.hidden = false;
+    };
+    const menuButton = Object.assign(document.createElement('button'), { type: 'button', className: 'gameMenu', textContent: 'Menu (Esc)' });
+    menuButton.addEventListener('click', () => { toggleMenu(); menuButton.blur(); });
+    document.body.append(menuButton);
     this.addSystem({
       name: 'skirmish',
       fixedUpdate: (dt) => {
